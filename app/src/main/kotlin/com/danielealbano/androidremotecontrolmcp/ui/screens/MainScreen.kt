@@ -6,9 +6,12 @@ import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -39,6 +42,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -64,8 +68,11 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private const val FLOATING_BAR_HEIGHT_DP = 64
 
-/** Duration of the crossfade between top-level tabs. */
-private const val TAB_CROSSFADE_DURATION_MS = 200
+/** Duration of the switch between top-level tabs. */
+private const val TAB_SWITCH_DURATION_MS = 250
+
+/** The incoming tab starts this fraction of the full width in from the side it comes from. */
+private const val TAB_SLIDE_OFFSET_DIVISOR = 6
 
 @Composable
 fun MainScreen(
@@ -143,8 +150,10 @@ fun MainScreen(
                     AnimatedContent(
                         targetState = selectedTabRoute,
                         transitionSpec = {
-                            fadeIn(animationSpec = tween(TAB_CROSSFADE_DURATION_MS)) togetherWith
-                                fadeOut(animationSpec = tween(TAB_CROSSFADE_DURATION_MS))
+                            tabSwitchTransform(
+                                from = tabs.indexOfFirst { it.first.route == initialState },
+                                to = tabs.indexOfFirst { it.first.route == targetState },
+                            )
                         },
                         label = "mainTab",
                     ) { tabRoute ->
@@ -222,4 +231,20 @@ fun MainScreen(
         onHide = arcTunnelRenewalViewModel::hideModal,
         onCancel = { viewModel.stopServer(context) },
     )
+}
+
+/**
+ * The switch between top-level tabs: the pages slide toward the tab the bar's indicator moves to, so the
+ * page and the bar move together, and fade so the two large titles never sit on top of each other.
+ */
+private fun tabSwitchTransform(
+    from: Int,
+    to: Int,
+): ContentTransform {
+    val direction = if (to >= from) 1 else -1
+    val slide = tween<IntOffset>(TAB_SWITCH_DURATION_MS)
+    val fade = tween<Float>(TAB_SWITCH_DURATION_MS)
+    val enter = slideInHorizontally(slide) { width -> direction * width / TAB_SLIDE_OFFSET_DIVISOR } + fadeIn(fade)
+    val exit = slideOutHorizontally(slide) { width -> -direction * width / TAB_SLIDE_OFFSET_DIVISOR } + fadeOut(fade)
+    return enter togetherWith exit
 }
