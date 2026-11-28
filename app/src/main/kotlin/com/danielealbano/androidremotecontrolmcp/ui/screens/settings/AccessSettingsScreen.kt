@@ -57,16 +57,15 @@ fun AccessSettingsScreen(
 
     var showToken by remember { mutableStateOf(false) }
 
-    if (showDisableDialog) {
-        AppDialog(
-            title = stringResource(R.string.access_disable_auth_dialog_title),
-            message = stringResource(R.string.access_disable_auth_dialog_body),
-            confirmText = stringResource(R.string.access_disable_auth_confirm),
-            onConfirm = viewModel::confirmDisableLastAuth,
-            dismissText = stringResource(R.string.access_disable_auth_cancel),
-            onDismissRequest = viewModel::dismissDisableAuthDialog,
-        )
-    }
+    AppDialog(
+        show = showDisableDialog,
+        title = stringResource(R.string.access_disable_auth_dialog_title),
+        message = stringResource(R.string.access_disable_auth_dialog_body),
+        confirmText = stringResource(R.string.access_disable_auth_confirm),
+        onConfirm = viewModel::confirmDisableLastAuth,
+        dismissText = stringResource(R.string.access_disable_auth_cancel),
+        onDismissRequest = viewModel::dismissDisableAuthDialog,
+    )
 
     MiuixPage(
         title = stringResource(R.string.access_title),

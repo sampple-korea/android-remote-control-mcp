@@ -92,19 +92,18 @@ private fun ClientRow(
     var showConfirm by remember { mutableStateOf(false) }
     val dateFormat = remember { DateFormat.getDateInstance(DateFormat.MEDIUM) }
 
-    if (showConfirm) {
-        AppDialog(
-            title = stringResource(R.string.oauth_clients_revoke_dialog_title),
-            message = stringResource(R.string.oauth_clients_revoke_dialog_body),
-            confirmText = stringResource(R.string.oauth_clients_revoke_confirm),
-            onConfirm = {
-                showConfirm = false
-                onRevoke()
-            },
-            dismissText = stringResource(R.string.oauth_clients_revoke_cancel),
-            onDismissRequest = { showConfirm = false },
-        )
-    }
+    AppDialog(
+        show = showConfirm,
+        title = stringResource(R.string.oauth_clients_revoke_dialog_title),
+        message = stringResource(R.string.oauth_clients_revoke_dialog_body),
+        confirmText = stringResource(R.string.oauth_clients_revoke_confirm),
+        onConfirm = {
+            showConfirm = false
+            onRevoke()
+        },
+        dismissText = stringResource(R.string.oauth_clients_revoke_cancel),
+        onDismissRequest = { showConfirm = false },
+    )
 
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),

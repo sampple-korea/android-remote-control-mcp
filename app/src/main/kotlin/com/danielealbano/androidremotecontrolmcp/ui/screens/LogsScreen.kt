@@ -131,19 +131,18 @@ fun LogsScreen(
         }
     }
 
-    if (showClearDialog) {
-        AppDialog(
-            title = stringResource(R.string.server_logs_clear_dialog_title),
-            message = stringResource(R.string.server_logs_clear_dialog_body),
-            confirmText = stringResource(R.string.server_logs_clear_dialog_confirm),
-            onConfirm = {
-                viewModel.clearLogs()
-                showClearDialog = false
-            },
-            dismissText = stringResource(R.string.server_logs_clear_dialog_cancel),
-            onDismissRequest = { showClearDialog = false },
-        )
-    }
+    AppDialog(
+        show = showClearDialog,
+        title = stringResource(R.string.server_logs_clear_dialog_title),
+        message = stringResource(R.string.server_logs_clear_dialog_body),
+        confirmText = stringResource(R.string.server_logs_clear_dialog_confirm),
+        onConfirm = {
+            viewModel.clearLogs()
+            showClearDialog = false
+        },
+        dismissText = stringResource(R.string.server_logs_clear_dialog_cancel),
+        onDismissRequest = { showClearDialog = false },
+    )
 }
 
 @Composable

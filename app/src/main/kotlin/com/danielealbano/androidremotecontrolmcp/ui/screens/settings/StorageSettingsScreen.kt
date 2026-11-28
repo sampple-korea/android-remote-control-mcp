@@ -266,128 +266,125 @@ fun StorageSettingsScreen(
     }
 
     // Add Storage Location Dialog
-    if (showAddDialog) {
-        AppDialog(
-            title = stringResource(R.string.storage_location_add_dialog_title),
-            confirmText = stringResource(R.string.storage_location_add_dialog_add),
-            onConfirm = {
-                addDialogSelectedUri?.let { uri ->
-                    viewModel.addLocation(uri, addDialogDescription)
+    AppDialog(
+        show = showAddDialog,
+        title = stringResource(R.string.storage_location_add_dialog_title),
+        confirmText = stringResource(R.string.storage_location_add_dialog_add),
+        onConfirm = {
+            addDialogSelectedUri?.let { uri ->
+                viewModel.addLocation(uri, addDialogDescription)
+            }
+            showAddDialog = false
+        },
+        confirmEnabled =
+            addDialogSelectedUri != null &&
+                !addDialogDuplicateError &&
+                !addDialogDuplicateChecking,
+        dismissText = stringResource(R.string.storage_location_add_dialog_cancel),
+        onDismissRequest = { showAddDialog = false },
+    ) {
+        AppTextField(
+            value = addDialogDescription,
+            onValueChange = { newValue ->
+                if (newValue.length <= StorageLocationProvider.MAX_DESCRIPTION_LENGTH) {
+                    addDialogDescription = newValue
                 }
-                showAddDialog = false
             },
-            confirmEnabled =
-                addDialogSelectedUri != null &&
-                    !addDialogDuplicateError &&
-                    !addDialogDuplicateChecking,
-            dismissText = stringResource(R.string.storage_location_add_dialog_cancel),
-            onDismissRequest = { showAddDialog = false },
+            label = stringResource(R.string.storage_location_add_dialog_description_label),
+            supportingText =
+                stringResource(R.string.storage_location_add_dialog_description_hint) + " · " +
+                    stringResource(
+                        R.string.storage_location_description_counter,
+                        addDialogDescription.length,
+                        StorageLocationProvider.MAX_DESCRIPTION_LENGTH,
+                    ),
+            singleLine = false,
+            modifier = Modifier.fillMaxWidth(),
+            fieldModifier = Modifier.hideSoftKeyboardOnFocus(),
+        )
+        Button(
+            onClick = { documentTreeLauncher.launch(null) },
+            modifier = Modifier.fillMaxWidth(),
         ) {
-            AppTextField(
-                value = addDialogDescription,
-                onValueChange = { newValue ->
-                    if (newValue.length <= StorageLocationProvider.MAX_DESCRIPTION_LENGTH) {
-                        addDialogDescription = newValue
-                    }
-                },
-                label = stringResource(R.string.storage_location_add_dialog_description_label),
-                supportingText =
-                    stringResource(R.string.storage_location_add_dialog_description_hint) + " · " +
-                        stringResource(
-                            R.string.storage_location_description_counter,
-                            addDialogDescription.length,
-                            StorageLocationProvider.MAX_DESCRIPTION_LENGTH,
-                        ),
-                singleLine = false,
-                modifier = Modifier.fillMaxWidth(),
-                fieldModifier = Modifier.hideSoftKeyboardOnFocus(),
+            Text(stringResource(R.string.storage_location_add_dialog_browse))
+        }
+        if (addDialogSelectedName != null) {
+            Text(
+                text =
+                    stringResource(
+                        R.string.storage_location_add_dialog_selected,
+                        addDialogSelectedName!!,
+                    ),
+                style = MiuixTheme.textStyles.body2,
             )
-            Button(
-                onClick = { documentTreeLauncher.launch(null) },
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(stringResource(R.string.storage_location_add_dialog_browse))
-            }
-            if (addDialogSelectedName != null) {
-                Text(
-                    text =
-                        stringResource(
-                            R.string.storage_location_add_dialog_selected,
-                            addDialogSelectedName!!,
-                        ),
-                    style = MiuixTheme.textStyles.body2,
-                )
-            } else {
-                Text(
-                    text = stringResource(R.string.storage_location_add_dialog_no_selection),
-                    style = MiuixTheme.textStyles.body2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                )
-            }
-            if (addDialogDuplicateError) {
-                Text(
-                    text = stringResource(R.string.storage_location_add_dialog_duplicate),
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.error,
-                )
-            }
+        } else {
+            Text(
+                text = stringResource(R.string.storage_location_add_dialog_no_selection),
+                style = MiuixTheme.textStyles.body2,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            )
+        }
+        if (addDialogDuplicateError) {
+            Text(
+                text = stringResource(R.string.storage_location_add_dialog_duplicate),
+                style = MiuixTheme.textStyles.footnote1,
+                color = MiuixTheme.colorScheme.error,
+            )
         }
     }
 
     // Edit Description Dialog
-    if (showEditDialog) {
-        AppDialog(
-            title = stringResource(R.string.storage_location_edit_dialog_title),
-            confirmText = stringResource(R.string.storage_location_edit_dialog_save),
-            onConfirm = {
-                editDialogLocation?.let { location ->
-                    viewModel.updateLocationDescription(location.id, editDialogDescription)
+    AppDialog(
+        show = showEditDialog,
+        title = stringResource(R.string.storage_location_edit_dialog_title),
+        confirmText = stringResource(R.string.storage_location_edit_dialog_save),
+        onConfirm = {
+            editDialogLocation?.let { location ->
+                viewModel.updateLocationDescription(location.id, editDialogDescription)
+            }
+            showEditDialog = false
+        },
+        dismissText = stringResource(R.string.storage_location_add_dialog_cancel),
+        onDismissRequest = { showEditDialog = false },
+    ) {
+        AppTextField(
+            value = editDialogDescription,
+            onValueChange = { newValue ->
+                if (newValue.length <= StorageLocationProvider.MAX_DESCRIPTION_LENGTH) {
+                    editDialogDescription = newValue
                 }
-                showEditDialog = false
             },
-            dismissText = stringResource(R.string.storage_location_add_dialog_cancel),
-            onDismissRequest = { showEditDialog = false },
-        ) {
-            AppTextField(
-                value = editDialogDescription,
-                onValueChange = { newValue ->
-                    if (newValue.length <= StorageLocationProvider.MAX_DESCRIPTION_LENGTH) {
-                        editDialogDescription = newValue
-                    }
-                },
-                label = stringResource(R.string.storage_location_add_dialog_description_label),
-                supportingText =
-                    stringResource(
-                        R.string.storage_location_description_counter,
-                        editDialogDescription.length,
-                        StorageLocationProvider.MAX_DESCRIPTION_LENGTH,
-                    ),
-                singleLine = false,
-                modifier = Modifier.fillMaxWidth(),
-                fieldModifier = Modifier.hideSoftKeyboardOnFocus(),
-            )
-        }
+            label = stringResource(R.string.storage_location_add_dialog_description_label),
+            supportingText =
+                stringResource(
+                    R.string.storage_location_description_counter,
+                    editDialogDescription.length,
+                    StorageLocationProvider.MAX_DESCRIPTION_LENGTH,
+                ),
+            singleLine = false,
+            modifier = Modifier.fillMaxWidth(),
+            fieldModifier = Modifier.hideSoftKeyboardOnFocus(),
+        )
     }
 
     // Delete Confirmation Dialog
-    if (showDeleteDialog) {
-        AppDialog(
-            title = stringResource(R.string.storage_location_delete_dialog_title),
-            message =
-                deleteDialogLocation?.let { location ->
-                    stringResource(R.string.storage_location_delete_dialog_message, location.name)
-                },
-            confirmText = stringResource(R.string.storage_location_delete_dialog_confirm),
-            onConfirm = {
-                deleteDialogLocation?.let { location ->
-                    viewModel.removeLocation(location.id)
-                }
-                showDeleteDialog = false
+    AppDialog(
+        show = showDeleteDialog,
+        title = stringResource(R.string.storage_location_delete_dialog_title),
+        message =
+            deleteDialogLocation?.let { location ->
+                stringResource(R.string.storage_location_delete_dialog_message, location.name)
             },
-            dismissText = stringResource(R.string.storage_location_delete_dialog_cancel),
-            onDismissRequest = { showDeleteDialog = false },
-        )
-    }
+        confirmText = stringResource(R.string.storage_location_delete_dialog_confirm),
+        onConfirm = {
+            deleteDialogLocation?.let { location ->
+                viewModel.removeLocation(location.id)
+            }
+            showDeleteDialog = false
+        },
+        dismissText = stringResource(R.string.storage_location_delete_dialog_cancel),
+        onDismissRequest = { showDeleteDialog = false },
+    )
 }
 
 @Composable

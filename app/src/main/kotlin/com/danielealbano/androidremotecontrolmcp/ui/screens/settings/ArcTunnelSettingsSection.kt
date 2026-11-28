@@ -243,25 +243,23 @@ fun ArcTunnelSettingsContent(
         }
     }
 
-    if (arcTunnelEnrollDialogVisible(state)) {
-        ConfirmDialog(
-            title = R.string.remote_access_arc_tunnel_enroll_dialog_title,
-            body = R.string.remote_access_arc_tunnel_enroll_dialog_body,
-            onConfirm = actions.onEnroll,
-            onDismiss = actions.onCancelEnrollment,
-        )
-    }
-    if (showRotateDialog) {
-        ConfirmDialog(
-            title = R.string.remote_access_arc_tunnel_rotate_dialog_title,
-            body = R.string.remote_access_arc_tunnel_rotate_dialog_body,
-            onConfirm = {
-                showRotateDialog = false
-                actions.onRotateName()
-            },
-            onDismiss = { showRotateDialog = false },
-        )
-    }
+    ConfirmDialog(
+        show = arcTunnelEnrollDialogVisible(state),
+        title = R.string.remote_access_arc_tunnel_enroll_dialog_title,
+        body = R.string.remote_access_arc_tunnel_enroll_dialog_body,
+        onConfirm = actions.onEnroll,
+        onDismiss = actions.onCancelEnrollment,
+    )
+    ConfirmDialog(
+        show = showRotateDialog,
+        title = R.string.remote_access_arc_tunnel_rotate_dialog_title,
+        body = R.string.remote_access_arc_tunnel_rotate_dialog_body,
+        onConfirm = {
+            showRotateDialog = false
+            actions.onRotateName()
+        },
+        onDismiss = { showRotateDialog = false },
+    )
     LaunchedEffect(state.enabled) { if (!state.enabled) showRotateDialog = false }
 }
 
@@ -357,12 +355,14 @@ private fun EnrollmentProgress(
 
 @Composable
 private fun ConfirmDialog(
+    show: Boolean,
     title: Int,
     body: Int,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     AppDialog(
+        show = show,
         title = stringResource(title),
         message = stringResource(body),
         confirmText = stringResource(R.string.remote_access_arc_tunnel_enroll_dialog_continue),

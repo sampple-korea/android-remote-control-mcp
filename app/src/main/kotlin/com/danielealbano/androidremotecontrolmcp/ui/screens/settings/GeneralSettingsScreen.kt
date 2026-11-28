@@ -52,19 +52,18 @@ fun GeneralSettingsScreen(
     // All networks and a specific IP expose the server beyond the device: both ask for the same confirmation
     var pendingExposedBinding by remember { mutableStateOf<BindingAddress?>(null) }
 
-    pendingExposedBinding?.let { pending ->
-        AppDialog(
-            title = stringResource(R.string.network_warning_title),
-            message = stringResource(R.string.network_warning_message),
-            confirmText = stringResource(R.string.network_warning_confirm),
-            onConfirm = {
-                pendingExposedBinding = null
-                viewModel.updateBindingAddress(pending)
-            },
-            dismissText = stringResource(R.string.network_warning_cancel),
-            onDismissRequest = { pendingExposedBinding = null },
-        )
-    }
+    AppDialog(
+        show = pendingExposedBinding != null,
+        title = stringResource(R.string.network_warning_title),
+        message = stringResource(R.string.network_warning_message),
+        confirmText = stringResource(R.string.network_warning_confirm),
+        onConfirm = {
+            pendingExposedBinding?.let(viewModel::updateBindingAddress)
+            pendingExposedBinding = null
+        },
+        dismissText = stringResource(R.string.network_warning_cancel),
+        onDismissRequest = { pendingExposedBinding = null },
+    )
 
     MiuixPage(
         title = stringResource(R.string.settings_general_title),

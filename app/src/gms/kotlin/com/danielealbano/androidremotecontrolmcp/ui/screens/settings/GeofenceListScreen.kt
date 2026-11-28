@@ -44,7 +44,9 @@ fun GeofenceListScreen(
     onNavigateBack: () -> Unit,
 ) {
     val config by viewModel.geofenceConfig.collectAsStateWithLifecycle()
+    // The zone stays set while the dialog closes, so its name does not vanish during the closing animation
     var zoneToDelete by remember { mutableStateOf<GeofenceZone?>(null) }
+    var showDeleteDialog by remember { mutableStateOf(false) }
     val streetNames = remember { mutableStateMapOf<String, String>() }
     val context = LocalContext.current
 
@@ -129,7 +131,10 @@ fun GeofenceListScreen(
                                 append(summary)
                             },
                         endActions = {
-                            IconButton(onClick = { zoneToDelete = zone }) {
+                            IconButton(onClick = {
+                                zoneToDelete = zone
+                                showDeleteDialog = true
+                            }) {
                                 Icon(Icons.Default.Delete, stringResource(R.string.geofence_delete_zone, zone.name))
                             }
                         },
@@ -141,17 +146,16 @@ fun GeofenceListScreen(
         }
     }
 
-    zoneToDelete?.let { zone ->
-        AppDialog(
-            title = stringResource(R.string.geofence_delete_dialog_title),
-            message = stringResource(R.string.geofence_delete_dialog_message, zone.name),
-            confirmText = stringResource(R.string.geofence_delete_dialog_confirm),
-            onConfirm = {
-                viewModel.removeGeofenceZone(zone.id)
-                zoneToDelete = null
-            },
-            dismissText = stringResource(R.string.geofence_delete_dialog_cancel),
-            onDismissRequest = { zoneToDelete = null },
-        )
-    }
+    AppDialog(
+        show = showDeleteDialog,
+        title = stringResource(R.string.geofence_delete_dialog_title),
+        message = stringResource(R.string.geofence_delete_dialog_message, zoneToDelete?.name.orEmpty()),
+        confirmText = stringResource(R.string.geofence_delete_dialog_confirm),
+        onConfirm = {
+            zoneToDelete?.let { zone -> viewModel.removeGeofenceZone(zone.id) }
+            showDeleteDialog = false
+        },
+        dismissText = stringResource(R.string.geofence_delete_dialog_cancel),
+        onDismissRequest = { showDeleteDialog = false },
+    )
 }

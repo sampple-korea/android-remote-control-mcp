@@ -52,16 +52,15 @@ fun PrivacySettingsScreen(
 
     val downloadInProgress = downloadState is DownloadState.Downloading || downloadState is DownloadState.Verifying
 
-    if (consentRequired) {
-        AppDialog(
-            title = stringResource(R.string.privacy_consent_title),
-            message = stringResource(R.string.privacy_consent_message),
-            confirmText = stringResource(R.string.privacy_consent_confirm),
-            onConfirm = { viewModel.confirmDownloadAndEnable() },
-            dismissText = stringResource(R.string.privacy_consent_cancel),
-            onDismissRequest = { viewModel.cancelConsent() },
-        )
-    }
+    AppDialog(
+        show = consentRequired,
+        title = stringResource(R.string.privacy_consent_title),
+        message = stringResource(R.string.privacy_consent_message),
+        confirmText = stringResource(R.string.privacy_consent_confirm),
+        onConfirm = { viewModel.confirmDownloadAndEnable() },
+        dismissText = stringResource(R.string.privacy_consent_cancel),
+        onDismissRequest = { viewModel.cancelConsent() },
+    )
 
     MiuixPage(
         title = stringResource(R.string.settings_privacy_title),

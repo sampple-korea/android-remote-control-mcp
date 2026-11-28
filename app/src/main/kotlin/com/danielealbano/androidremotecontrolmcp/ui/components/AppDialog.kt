@@ -18,6 +18,9 @@ import top.yukonga.miuix.kmp.window.WindowDialog
 /**
  * A Miuix dialog: [title], an optional [message], optional extra [content], then a row with the
  * dismiss button (when [dismissText] is set) and the highlighted confirm button.
+ *
+ * Keep it in the composition and drive it with [show]: a dialog that is only composed while it is
+ * shown is removed at once when it closes, so its closing animation never plays.
  */
 @Composable
 fun AppDialog(
@@ -25,7 +28,7 @@ fun AppDialog(
     confirmText: String,
     onConfirm: () -> Unit,
     onDismissRequest: () -> Unit,
-    show: Boolean = true,
+    show: Boolean,
     message: String? = null,
     dismissText: String? = null,
     onDismiss: () -> Unit = onDismissRequest,
