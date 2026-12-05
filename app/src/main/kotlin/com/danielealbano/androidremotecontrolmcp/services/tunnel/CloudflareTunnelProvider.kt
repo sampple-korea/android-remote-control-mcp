@@ -287,6 +287,7 @@ class CloudflareTunnelProvider
 
         companion object {
             private const val TAG = "MCP:CloudflareTunnel"
+
             // The Quick Tunnel API host appears in errors, not in successful tunnel allocations.
             internal val TUNNEL_URL_REGEX =
                 Regex("https://(?!(?i:api)\\.)[-a-zA-Z0-9]+\\.trycloudflare\\.com")
