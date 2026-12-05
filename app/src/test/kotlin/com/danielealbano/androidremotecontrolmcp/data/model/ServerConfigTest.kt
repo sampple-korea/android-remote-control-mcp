@@ -44,9 +44,9 @@ class ServerConfigTest {
         }
 
         @Test
-        fun `tool call indicator is enabled by default`() {
+        fun `tool call indicator is disabled by default`() {
             val config = ServerConfig()
-            assertTrue(config.toolCallIndicatorEnabled)
+            assertFalse(config.toolCallIndicatorEnabled)
         }
 
         @Test

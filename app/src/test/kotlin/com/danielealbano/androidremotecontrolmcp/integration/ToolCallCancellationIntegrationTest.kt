@@ -89,7 +89,7 @@ class ToolCallCancellationIntegrationTest {
     private fun toolsCall(
         id: Int,
         name: String = "android_tap",
-        arguments: String = """{"x":10,"y":20}""",
+        arguments: String = """{"x":10,"y":20,"return_state":"none"}""",
     ) = """{"jsonrpc":"2.0","id":$id,"method":"tools/call","params":{"name":"$name","arguments":$arguments}}"""
 
     private fun cancelled(id: Int) =
@@ -231,7 +231,7 @@ class ToolCallCancellationIntegrationTest {
                     // Logged by the server's thread right after the outcome reached this test
                     verify(timeout = LOG_WAIT_MS) { android.util.Log.w("MCP:StatelessTransport", any<String>()) }
                     gate.complete(Unit)
-                    for (call in calls) assertTrue(call.await().bodyAsText().contains("Tap executed"))
+                    for (call in calls) assertTrue(call.await().bodyAsText().contains("Tap dispatched"))
                 }
             }
         }

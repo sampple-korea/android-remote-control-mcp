@@ -2,6 +2,7 @@ package com.danielealbano.androidremotecontrolmcp.mcp.tools
 
 import android.os.SystemClock
 import com.danielealbano.androidremotecontrolmcp.mcp.McpToolException
+import com.danielealbano.androidremotecontrolmcp.privacy.PrivacyToolGate
 import com.danielealbano.androidremotecontrolmcp.services.accessibility.AccessibilityNodeCache
 import com.danielealbano.androidremotecontrolmcp.services.accessibility.AccessibilityServiceProvider
 import com.danielealbano.androidremotecontrolmcp.services.accessibility.AccessibilityTreeParser
@@ -18,6 +19,7 @@ internal class UnifiedWaitTool(
     private val parser: AccessibilityTreeParser,
     private val cache: AccessibilityNodeCache,
     private val resolver: NodeTargetResolver,
+    private val privacyToolGate: PrivacyToolGate,
 ) {
     fun register(
         registrar: LoggedToolRegistrar,
@@ -43,12 +45,7 @@ internal class UnifiedWaitTool(
 
             "node_appears", "node_disappears", "text_contains" -> {
                 val selector = readSelector(arguments, condition)
-                val matched = awaitNode(selector, timeout, present = condition != "node_disappears")
-                if (matched) {
-                    McpToolUtils.textResult("Condition met: $condition")
-                } else {
-                    McpToolUtils.textResult("Wait timed out: $condition").copy(isError = true)
-                }
+                awaitNode(selector, timeout, condition)
             }
 
             else -> {
@@ -97,23 +94,40 @@ internal class UnifiedWaitTool(
     private suspend fun awaitNode(
         selector: NodeSelector,
         timeout: Long,
-        present: Boolean,
-    ): Boolean {
+        condition: String,
+    ): CallToolResult {
         val start = SystemClock.elapsedRealtime()
         var remaining = timeout
-        while (remaining > 0) {
-            val state =
+        var attempts = 0
+        var outcome: CallToolResult? = null
+        while (remaining > 0 && outcome == null) {
+            attempts++
+            val windows =
                 try {
-                    val windows = getFreshWindows(parser, service, cache).windows
-                    resolver.matches(selector, windows, onScreenOnly = true).isNotEmpty()
+                    getFreshWindows(parser, service, cache).windows
                 } catch (_: McpToolException.ActionFailed) {
                     null
                 }
-            if (state == present) return true
+            if (windows != null) {
+                val match = resolver.matches(selector, windows, onScreenOnly = true).firstOrNull()
+                if (condition == "node_disappears") {
+                    if (match == null) outcome = McpToolUtils.textResult("Condition met: $condition")
+                } else if (match != null) {
+                    val redacted = McpToolUtils.redactElements(privacyToolGate, windows, listOf(match)).single()
+                    val result =
+                        buildJsonObject {
+                            put("found", true)
+                            put("elapsedMs", SystemClock.elapsedRealtime() - start)
+                            put("attempts", attempts)
+                            put("node", McpToolUtils.buildNodeJson(redacted))
+                        }
+                    outcome = McpToolUtils.untrustedTextResult(result.toString())
+                }
+            }
             remaining = timeout - (SystemClock.elapsedRealtime() - start)
-            if (remaining > 0) delay(minOf(POLL_MS, remaining))
+            if (remaining > 0 && outcome == null) delay(minOf(POLL_MS, remaining))
         }
-        return false
+        return outcome ?: McpToolUtils.textResult("Wait timed out: $condition").copy(isError = true)
     }
 
     private fun properties(prefix: String): JsonObject =

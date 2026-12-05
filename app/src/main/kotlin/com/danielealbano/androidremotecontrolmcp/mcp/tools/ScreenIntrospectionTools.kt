@@ -46,6 +46,7 @@ import com.danielealbano.androidremotecontrolmcp.services.screencapture.Screensh
 import io.modelcontextprotocol.kotlin.sdk.server.Server
 import io.modelcontextprotocol.kotlin.sdk.types.CallToolResult
 import io.modelcontextprotocol.kotlin.sdk.types.ToolSchema
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -357,7 +358,14 @@ class GetScreenStateHandler
             return ScreenRead(snapshot, compactOutput, processed.flaggedBounds, version)
         }
 
-        private suspend fun captureFrame(): Bitmap = screenCaptureProvider.captureRawBitmap().getOrThrow()
+        private suspend fun captureFrame(): Bitmap =
+            screenCaptureProvider.captureRawBitmap().getOrElse { exception ->
+                when (exception) {
+                    is CancellationException -> throw exception
+                    is McpToolException -> throw exception
+                    else -> throw McpToolException.ActionFailed("Screenshot capture failed", exception)
+                }
+            }
 
         private suspend fun ensureCompatibleFrame(
             start: Long,
@@ -501,8 +509,16 @@ class GetScreenStateHandler
                 val cropped = if (crop == null) masked else own(cropNative(masked, crop, screen))
                 val size = options.resolution.maxDimensionPx
                 val resized = own(screenshotEncoder.resizeBitmapProportional(cropped, size, size))
-                val finalFrame = if (options.annotate) own(annotateFrame(resized, snapshot, crop)) else resized
-                val encoded = screenshotEncoder.encodeBitmap(finalFrame, options.format.defaultQuality, options.format)
+                val finalFrame =
+                    if (options.annotate) {
+                        own(screenshotStage("annotation") { annotateFrame(resized, snapshot, crop) })
+                    } else {
+                        resized
+                    }
+                val encoded =
+                    screenshotStage("encoding") {
+                        screenshotEncoder.encodeBitmap(finalFrame, options.format.defaultQuality, options.format)
+                    }
                 requireCurrentPolicy(request.policySignature)
                 val cropDescription = crop?.let { "\n" + cropNote(it, screen.width, screen.height) }.orEmpty()
                 val text = capture.text + cropDescription
@@ -511,6 +527,18 @@ class GetScreenStateHandler
                 intermediates.asReversed().forEach(Bitmap::recycle)
             }
         }
+
+        private inline fun <T> screenshotStage(
+            stage: String,
+            block: () -> T,
+        ): T =
+            runCatching(block).getOrElse { error ->
+                when (error) {
+                    is CancellationException, is Error -> throw error
+                    is McpToolException -> throw error
+                    else -> throw McpToolException.InternalError("Screenshot $stage failed", error)
+                }
+            }
 
         private fun annotateFrame(
             bitmap: Bitmap,

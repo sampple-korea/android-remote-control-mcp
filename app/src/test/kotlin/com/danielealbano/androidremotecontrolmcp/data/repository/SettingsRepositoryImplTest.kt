@@ -108,7 +108,7 @@ class SettingsRepositoryImplTest {
                 assertEquals(BindingAddress.LOCALHOST, config.bindingAddress)
                 assertFalse(config.autoStartOnBoot)
                 assertFalse(config.hideFromRecents)
-                assertTrue(config.toolCallIndicatorEnabled)
+                assertFalse(config.toolCallIndicatorEnabled)
                 assertFalse(config.httpsEnabled)
                 assertEquals(CertificateSource.AUTO_GENERATED, config.certificateSource)
                 assertEquals(ServerConfig.DEFAULT_CERTIFICATE_HOSTNAME, config.certificateHostname)
@@ -542,7 +542,7 @@ class SettingsRepositoryImplTest {
         @Test
         fun `enables tool call indicator`() =
             testScope.runTest {
-                repository.updateToolCallIndicatorEnabled(false)
+                assertFalse(repository.getServerConfig().toolCallIndicatorEnabled)
                 repository.updateToolCallIndicatorEnabled(true)
 
                 assertTrue(repository.getServerConfig().toolCallIndicatorEnabled)
@@ -1656,11 +1656,11 @@ class SettingsRepositoryImplTest {
         @Test
         fun `updateToolPermissionsConfig with disabled tools persists`() =
             runTest {
-                val config = ToolPermissionsConfig(disabledTools = setOf("tap", "swipe"))
+                val config = ToolPermissionsConfig(disabledTools = setOf("tap", "gesture"))
                 repository.updateToolPermissionsConfig(config)
 
                 val result = repository.getServerConfig()
-                assertEquals(setOf("tap", "swipe"), result.toolPermissionsConfig.disabledTools)
+                assertEquals(setOf("tap", "gesture"), result.toolPermissionsConfig.disabledTools)
             }
 
         @Test

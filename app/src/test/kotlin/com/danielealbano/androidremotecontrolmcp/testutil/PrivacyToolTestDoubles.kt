@@ -5,6 +5,7 @@ import com.danielealbano.androidremotecontrolmcp.privacy.PlaceholderSubstitutor
 import com.danielealbano.androidremotecontrolmcp.privacy.PrivacyToolGate
 import com.danielealbano.androidremotecontrolmcp.privacy.ProcessedTree
 import com.danielealbano.androidremotecontrolmcp.privacy.PseudonymStore
+import com.danielealbano.androidremotecontrolmcp.privacy.SCREEN_POLICY_OFF
 import com.danielealbano.androidremotecontrolmcp.services.accessibility.MultiWindowResult
 import com.danielealbano.androidremotecontrolmcp.services.screencapture.ScreenshotRedactor
 import io.mockk.coEvery
@@ -18,6 +19,7 @@ import io.mockk.mockk
 object PrivacyToolTestDoubles {
     fun passthroughGate(): PrivacyToolGate {
         val gate = mockk<PrivacyToolGate>()
+        coEvery { gate.policySignature() } returns SCREEN_POLICY_OFF
         coEvery { gate.text(any(), any()) } answers { firstArg<String?>() }
         coEvery { gate.texts(any()) } answers {
             firstArg<List<Pair<String?, String>>>().map { it.first }

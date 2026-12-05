@@ -395,6 +395,8 @@ class ActionExecutorImplTest {
                 val mockRootNode1 = mockk<AccessibilityNodeInfo>(relaxed = true)
                 every { mockRootNode1.childCount } returns 0
                 every { mockRootNode1.isClickable } returns true
+                every { mockRootNode1.isVisibleToUser } returns true
+                every { mockRootNode1.isEnabled } returns true
                 every { mockRootNode1.performAction(AccessibilityNodeInfo.ACTION_CLICK) } returns true
 
                 val mockWindowInfo1 = mockk<AccessibilityWindowInfo>(relaxed = true)
@@ -443,6 +445,8 @@ class ActionExecutorImplTest {
                 val mockRootNode2 = mockk<AccessibilityNodeInfo>(relaxed = true)
                 every { mockRootNode2.childCount } returns 0
                 every { mockRootNode2.isClickable } returns true
+                every { mockRootNode2.isVisibleToUser } returns true
+                every { mockRootNode2.isEnabled } returns true
                 every { mockRootNode2.performAction(AccessibilityNodeInfo.ACTION_CLICK) } returns true
                 val mockWindowInfo2 = mockk<AccessibilityWindowInfo>(relaxed = true)
                 every { mockWindowInfo2.id } returns 20
@@ -542,6 +546,8 @@ class ActionExecutorImplTest {
                 val mockFallbackRoot = mockk<AccessibilityNodeInfo>(relaxed = true)
                 every { mockFallbackRoot.childCount } returns 0
                 every { mockFallbackRoot.isClickable } returns true
+                every { mockFallbackRoot.isVisibleToUser } returns true
+                every { mockFallbackRoot.isEnabled } returns true
                 every { mockFallbackRoot.performAction(AccessibilityNodeInfo.ACTION_CLICK) } returns true
                 every { mockService.getRootNode() } returns mockFallbackRoot
 
@@ -898,6 +904,8 @@ class ActionExecutorImplTest {
                 val cachedNode = CachedNode(mockNode, depth = 1, index = 0, parentId = "root")
                 mockCacheHitWithIdentity(cachedNode, "node_target")
                 every { cachedNode.node.isClickable } returns true
+                every { cachedNode.node.isVisibleToUser } returns true
+                every { cachedNode.node.isEnabled } returns true
                 every { cachedNode.node.performAction(AccessibilityNodeInfo.ACTION_CLICK) } returns true
 
                 // Act
@@ -922,6 +930,8 @@ class ActionExecutorImplTest {
                 val mockRootNode = mockk<AccessibilityNodeInfo>(relaxed = true)
                 every { mockRootNode.childCount } returns 0
                 every { mockRootNode.isClickable } returns true
+                every { mockRootNode.isVisibleToUser } returns true
+                every { mockRootNode.isEnabled } returns true
                 every { mockRootNode.performAction(AccessibilityNodeInfo.ACTION_CLICK) } returns true
                 val mockWindowInfo = mockk<AccessibilityWindowInfo>(relaxed = true)
                 every { mockWindowInfo.id } returns 10
@@ -987,6 +997,8 @@ class ActionExecutorImplTest {
                 val cachedNode = CachedNode(mockNode, depth = 1, index = 0, parentId = "root")
                 mockCacheHitWithIdentity(cachedNode, "node_target")
                 every { cachedNode.node.isClickable } returns true
+                every { cachedNode.node.isVisibleToUser } returns true
+                every { cachedNode.node.isEnabled } returns true
                 every { cachedNode.node.performAction(AccessibilityNodeInfo.ACTION_CLICK) } returns true
 
                 // Act
@@ -1141,6 +1153,8 @@ class ActionExecutorImplTest {
                 val mockRootNode = mockk<AccessibilityNodeInfo>(relaxed = true)
                 every { mockRootNode.childCount } returns 0
                 every { mockRootNode.isClickable } returns true
+                every { mockRootNode.isVisibleToUser } returns true
+                every { mockRootNode.isEnabled } returns true
                 every { mockRootNode.performAction(AccessibilityNodeInfo.ACTION_CLICK) } returns true
                 val mockWindowInfo = mockk<AccessibilityWindowInfo>(relaxed = true)
                 every { mockWindowInfo.id } returns 10

@@ -125,6 +125,6 @@ class McpToolRegistrationTest {
 
     private companion object {
         const val DEVICE_SLUG = "pixel"
-        const val DISABLED_TOOL = "press_home"
+        const val DISABLED_TOOL = "system_action"
     }
 }

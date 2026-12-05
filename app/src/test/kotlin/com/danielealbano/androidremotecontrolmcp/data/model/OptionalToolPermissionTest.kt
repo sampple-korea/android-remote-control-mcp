@@ -13,19 +13,13 @@ class OptionalToolPermissionTest {
     private val cameraTools =
         setOf(
             "list_cameras",
-            "list_camera_photo_resolutions",
-            "list_camera_video_resolutions",
             "take_camera_photo",
             "save_camera_video",
         )
     private val notificationTools =
         setOf(
             "notification_list",
-            "notification_open",
-            "notification_dismiss",
-            "notification_snooze",
-            "notification_action",
-            "notification_reply",
+            "notification_interact",
         )
     private val contactTools =
         setOf(
@@ -66,7 +60,7 @@ class OptionalToolPermissionTest {
     }
 
     @Test
-    fun `missing camera hides only the 5 camera tools`() {
+    fun `missing camera hides only the 3 camera tools`() {
         val missing = OptionalToolPermissions.toolsMissingPermission(all - OptionalToolPermission.CAMERA)
         assertEquals(cameraTools, missing)
     }
@@ -78,7 +72,7 @@ class OptionalToolPermissionTest {
     }
 
     @Test
-    fun `missing notification listener hides only the 6 notification tools`() {
+    fun `missing notification listener hides only the 2 notification tools`() {
         val missing =
             OptionalToolPermissions.toolsMissingPermission(all - OptionalToolPermission.NOTIFICATION_LISTENER)
         assertEquals(notificationTools, missing)

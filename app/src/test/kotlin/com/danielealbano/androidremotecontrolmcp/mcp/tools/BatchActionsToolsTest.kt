@@ -46,9 +46,9 @@ class BatchActionsToolsTest {
         McpIntegrationTestHelper.mockAndroidLog()
         handler.register(registrar, PREFIX)
         fakeTool("tap") { McpToolUtils.textResult("tapped") }
-        fakeTool("press_back") { McpToolUtils.textResult("back pressed") }
-        fakeTool("click_node") { throw McpToolException.ActionFailed("node not found") }
-        fakeTool("wait_for_idle") { CallToolResult(content = listOf(TextContent("idle timeout")), isError = true) }
+        fakeTool("system_action") { McpToolUtils.textResult("back pressed") }
+        fakeTool("perform_node_action") { throw McpToolException.ActionFailed("node not found") }
+        fakeTool("wait") { CallToolResult(content = listOf(TextContent("idle timeout")), isError = true) }
     }
 
     @AfterEach
@@ -100,15 +100,15 @@ class BatchActionsToolsTest {
     @Test
     fun `runs allowed steps in order and aggregates their results`() =
         runTest {
-            val result = handler.execute(batchArgs("tap" to null, "press_back" to buildJsonObject {}))
+            val result = handler.execute(batchArgs("tap" to null, "system_action" to buildJsonObject {}))
 
-            assertEquals(listOf("tap", "press_back"), calls)
+            assertEquals(listOf("tap", "system_action"), calls)
             assertNull(result.isError)
             val text = resultText(result)
             assertTrue(text.contains("batch: 2/2 steps succeeded"), text)
             assertTrue(text.contains("--- step 1/2: tap — OK"), text)
             assertTrue(text.contains("tapped"), text)
-            assertTrue(text.contains("--- step 2/2: press_back — OK"), text)
+            assertTrue(text.contains("--- step 2/2: system_action — OK"), text)
             assertTrue(text.contains("back pressed"), text)
         }
 
@@ -126,13 +126,13 @@ class BatchActionsToolsTest {
     fun `stops at the first failing step by default`() =
         runTest {
             val result =
-                handler.execute(batchArgs("tap" to null, "click_node" to null, "press_back" to null))
+                handler.execute(batchArgs("tap" to null, "perform_node_action" to null, "system_action" to null))
 
-            assertEquals(listOf("tap", "click_node"), calls)
+            assertEquals(listOf("tap", "perform_node_action"), calls)
             assertEquals(true, result.isError)
             val text = resultText(result)
             assertTrue(text.contains("batch: 1/3 steps succeeded (stopped at step 2)"), text)
-            assertTrue(text.contains("--- step 2/3: click_node — FAILED"), text)
+            assertTrue(text.contains("--- step 2/3: perform_node_action — FAILED"), text)
             assertTrue(text.contains("node not found"), text)
             assertFalse(text.contains("step 3/3"), text)
         }
@@ -142,27 +142,32 @@ class BatchActionsToolsTest {
         runTest {
             val result =
                 handler.execute(
-                    batchArgs("tap" to null, "click_node" to null, "press_back" to null, continueOnError = true),
+                    batchArgs(
+                        "tap" to null,
+                        "perform_node_action" to null,
+                        "system_action" to null,
+                        continueOnError = true,
+                    ),
                 )
 
-            assertEquals(listOf("tap", "click_node", "press_back"), calls)
+            assertEquals(listOf("tap", "perform_node_action", "system_action"), calls)
             assertEquals(true, result.isError)
             val text = resultText(result)
             assertTrue(text.contains("batch: 2/3 steps succeeded"), text)
             assertFalse(text.contains("stopped at step"), text)
-            assertTrue(text.contains("--- step 3/3: press_back — OK"), text)
+            assertTrue(text.contains("--- step 3/3: system_action — OK"), text)
         }
 
     @Test
     fun `a step returning an error result counts as a failure`() =
         runTest {
-            val result = handler.execute(batchArgs("wait_for_idle" to null, "tap" to null))
+            val result = handler.execute(batchArgs("wait" to null, "tap" to null))
 
-            assertEquals(listOf("wait_for_idle"), calls)
+            assertEquals(listOf("wait"), calls)
             assertEquals(true, result.isError)
             val text = resultText(result)
             assertTrue(text.contains("batch: 0/2 steps succeeded (stopped at step 1)"), text)
-            assertTrue(text.contains("--- step 1/2: wait_for_idle — FAILED"), text)
+            assertTrue(text.contains("--- step 1/2: wait — FAILED"), text)
             assertTrue(text.contains("idle timeout"), text)
         }
 

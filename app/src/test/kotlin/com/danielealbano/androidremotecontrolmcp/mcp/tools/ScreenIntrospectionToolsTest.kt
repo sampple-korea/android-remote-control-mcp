@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 import com.danielealbano.androidremotecontrolmcp.data.model.ScreenshotFormat
+import com.danielealbano.androidremotecontrolmcp.mcp.McpCaller
 import com.danielealbano.androidremotecontrolmcp.mcp.McpToolException
 import com.danielealbano.androidremotecontrolmcp.services.accessibility.AccessibilityNodeCache
 import com.danielealbano.androidremotecontrolmcp.services.accessibility.AccessibilityNodeData
@@ -81,7 +82,7 @@ class ScreenIntrospectionToolsTest {
         // baseline) renders each row via appendElementRow and tags it with the window's
         // buildWindowHeader; on the strict mock the row appends nothing and the header is empty,
         // which is fine — the existing tests never ask for a diff.
-        every { mockCompactTreeFormatter.appendElementRow(any(), any()) } returns Unit
+        every { mockCompactTreeFormatter.appendElementRow(any(), any(), any(), any(), any()) } returns Unit
         every { mockCompactTreeFormatter.buildWindowHeader(any()) } returns ""
     }
 
@@ -271,6 +272,7 @@ class ScreenIntrospectionToolsTest {
 
                 val params = buildJsonObject { put("include_screenshot", true) }
                 handler.execute(params)
+                verify(exactly = 1) { mockScreenshotEncoder.resizeBitmapProportional(mockBitmap, 700, 700) }
 
                 coVerify(exactly = 1) {
                     mockScreenCaptureProvider.captureRawBitmap()
@@ -341,7 +343,8 @@ class ScreenIntrospectionToolsTest {
         fun throwsPermissionDeniedWhenScreenshotRequestedButCaptureNotAvailable() =
             runTest {
                 setupReadyService()
-                every { mockScreenCaptureProvider.isScreenCaptureAvailable() } returns false
+                coEvery { mockScreenCaptureProvider.captureRawBitmap() } returns
+                    Result.failure(McpToolException.PermissionDenied("Screen capture not available"))
 
                 val params = buildJsonObject { put("include_screenshot", true) }
                 val exception =
@@ -403,6 +406,8 @@ class ScreenIntrospectionToolsTest {
                     mockCompactTreeFormatter.formatMultiWindow(
                         match { it.degraded },
                         eq(sampleScreenInfo),
+                        any(),
+                        any(),
                     )
                 } returns degradedOutput
 
@@ -410,7 +415,7 @@ class ScreenIntrospectionToolsTest {
 
                 assertEquals(1, result.content.size)
                 val textContent = result.content[0] as TextContent
-                assertEquals(degradedOutput, stripUntrustedWarning(textContent.text))
+                assertEquals(degradedOutput, stripUntrustedWarning(textContent.text).substringAfter('\n'))
 
                 @Suppress("DEPRECATION")
                 verify(exactly = 0) { fallbackRootNode.recycle() }
@@ -619,7 +624,7 @@ class ScreenIntrospectionToolsTest {
                 setupReadyService()
                 val options = ScreenStateFormatOptions(includeOffscreen = false, includeHierarchy = false)
                 every {
-                    mockCompactTreeFormatter.formatMultiWindow(any(), eq(sampleScreenInfo), eq(options))
+                    mockCompactTreeFormatter.formatMultiWindow(any(), eq(sampleScreenInfo), eq(options), any())
                 } returns "filtered output"
 
                 val result =
@@ -630,7 +635,8 @@ class ScreenIntrospectionToolsTest {
                         },
                     )
 
-                assertEquals("filtered output", stripUntrustedWarning((result.content[0] as TextContent).text))
+                val text = (result.content[0] as TextContent).text
+                assertEquals("filtered output", stripUntrustedWarning(text).substringAfter('\n'))
             }
     }
 
@@ -692,7 +698,7 @@ class ScreenIntrospectionToolsTest {
             return (handler.execute(params).content[0] as TextContent).text
         }
 
-        private fun snapshotId(text: String): String = Regex("snapshot:(\\S+)").find(text)!!.groupValues[1]
+        private fun snapshotId(text: String): String = Regex("snap:(\\S+)").find(text)!!.groupValues[1]
 
         @Test
         @DisplayName("include_offscreen=false counts pages over the listed nodes only")
@@ -723,15 +729,17 @@ class ScreenIntrospectionToolsTest {
                     )
                 stubCaptureWithTree(box)
 
-                val all = freshText()
+                val allCapture = handler.execute(buildJsonObject { put("include_offscreen", true) })
+                val all = (allCapture.content[0] as TextContent).text
                 val onScreen =
                     (handler.execute(buildJsonObject { put("include_offscreen", false) }).content[0] as TextContent)
                         .text
 
                 assertTrue(all.contains("page:1/2"), all)
                 assertFalse(onScreen.contains("page:"), onScreen)
-                assertNull(realCache.get(snapshotId(all)))
-                val onScreenRows = onScreen.lines().count { '\t' in it && !it.startsWith("node_id\t") }
+                assertNotNull(realCache.getForCaller(McpCaller.OPEN, snapshotId(all)))
+                assertNull(realCache.getForCaller(McpCaller.OPEN, snapshotId(onScreen)))
+                val onScreenRows = onScreen.lines().count { '\t' in it && !it.contains("node_id\tclass\t") }
                 assertEquals(MIXED_LEAF_COUNT / 2 + 1, onScreenRows)
             }
 
@@ -765,23 +773,24 @@ class ScreenIntrospectionToolsTest {
                     ).text
 
                 for (text in listOf(fresh, page2)) {
-                    assertTrue(text.contains(CompactTreeFormatter.NOTE_LINE_OFFSCREEN_OMITTED), text)
+                    assertFalse(text.contains("note:offscreen"), text)
                     assertFalse(text.lines().contains(CompactTreeFormatter.HIERARCHY_HEADER), text)
                 }
             }
 
         @Test
-        @DisplayName("cursorless small screen returns single page no cursor and clears cache")
-        fun cursorlessSmallScreenReturnsSinglePageNoCursorAndClearsCache() =
+        @DisplayName("cursorless small screen returns single page no cursor and retains the earlier snapshot")
+        fun cursorlessSmallScreenReturnsSinglePageNoCursorAndRetainsEarlierSnapshot() =
             runTest {
                 stubCaptureWithTree(largeTree())
                 val id = snapshotId(freshText())
-                assertNotNull(realCache.get(id))
+                assertNotNull(realCache.getForCaller(McpCaller.OPEN, id))
 
                 stubCaptureWithTree(smallTree())
                 val text = freshText()
                 assertFalse(text.contains("page:"))
-                assertNull(realCache.get(id))
+                assertNull(realCache.getForCaller(McpCaller.OPEN, snapshotId(text)))
+                assertNotNull(realCache.getForCaller(McpCaller.OPEN, id))
             }
 
         @Test
@@ -791,7 +800,7 @@ class ScreenIntrospectionToolsTest {
                 stubCaptureWithTree(largeTree())
                 val text = freshText()
                 assertTrue(text.contains("page:1/2"))
-                assertNotNull(realCache.get(snapshotId(text)))
+                assertNotNull(realCache.getForCaller(McpCaller.OPEN, snapshotId(text)))
             }
 
         @Test
@@ -997,7 +1006,7 @@ class ScreenIntrospectionToolsTest {
                 val text = executeText(buildJsonObject { put("diff", true) })
 
                 assertFalse(text.contains("diff against the previous"), text)
-                assertTrue(text.contains("hierarchy:"), text)
+                assertTrue(text.contains("node_id\tclass\t"), text)
             }
 
         @Test
@@ -1005,7 +1014,7 @@ class ScreenIntrospectionToolsTest {
         fun diffCallReturnsOnlyAddedAndChangedRows() =
             runTest {
                 stubCaptureWithTree(baseTree())
-                executeText(null)
+                val baseline = snapId(executeText(null))
 
                 stubCaptureWithTree(
                     screenTree(
@@ -1013,11 +1022,23 @@ class ScreenIntrospectionToolsTest {
                             listOf(labelNode("node_label", "World"), labelNode("node_new", "New")),
                     ),
                 )
-                val text = executeText(buildJsonObject { put("diff", true) })
+                val text =
+                    executeText(
+                        buildJsonObject {
+                            put("diff", true)
+                            put("baseline_snap", baseline)
+                        },
+                    )
 
                 assertTrue(text.contains("+1 added, ~1 changed, -0 removed (nodes 8 -> 9)"), text)
-                assertTrue(text.lines().any { it.startsWith("~node_label\t") && it.contains("World") }, text)
-                assertTrue(text.lines().any { it.startsWith("+node_new\t") && it.contains("New") }, text)
+                assertTrue(
+                    text.lines().any { it.matches(Regex("^~(?:[0-9]+\t|-\t)?node_label\t.*")) && it.contains("World") },
+                    text,
+                )
+                assertTrue(
+                    text.lines().any { it.matches(Regex("^\\+(?:[0-9]+\t|-\t)?node_new\t.*")) && it.contains("New") },
+                    text,
+                )
                 assertFalse(text.lines().any { it.contains("node_same_1") }, text)
                 assertFalse(text.contains("hierarchy:"), text)
             }
@@ -1027,13 +1048,22 @@ class ScreenIntrospectionToolsTest {
         fun diffCallListsRemovedRows() =
             runTest {
                 stubCaptureWithTree(baseTree())
-                executeText(null)
+                val baseline = snapId(executeText(null))
 
                 stubCaptureWithTree(screenTree((1..6).map { labelNode("node_same_$it", "same$it") }))
-                val text = executeText(buildJsonObject { put("diff", true) })
+                val text =
+                    executeText(
+                        buildJsonObject {
+                            put("diff", true)
+                            put("baseline_snap", baseline)
+                        },
+                    )
 
                 assertTrue(text.contains("+0 added, ~0 changed, -1 removed"), text)
-                assertTrue(text.lines().any { it.startsWith("-node_label\t") && it.contains("Hello") }, text)
+                assertTrue(
+                    text.lines().any { it.matches(Regex("^-(?:[0-9]+\t|-\t)?node_label\t.*")) && it.contains("Hello") },
+                    text,
+                )
             }
 
         @Test
@@ -1041,9 +1071,15 @@ class ScreenIntrospectionToolsTest {
         fun diffCallWithUnchangedScreenReturnsNoChangesNote() =
             runTest {
                 stubCaptureWithTree(baseTree())
-                executeText(null)
+                val baseline = snapId(executeText(null))
 
-                val text = executeText(buildJsonObject { put("diff", true) })
+                val text =
+                    executeText(
+                        buildJsonObject {
+                            put("diff", true)
+                            put("baseline_snap", baseline)
+                        },
+                    )
 
                 assertTrue(text.contains("note:no changes since the previous get_screen_state capture (8 nodes)"), text)
             }
@@ -1053,7 +1089,7 @@ class ScreenIntrospectionToolsTest {
         fun diffFallsBackToFullStateWhenMostChanged() =
             runTest {
                 stubCaptureWithTree(baseTree())
-                executeText(null)
+                val baseline = snapId(executeText(null))
 
                 val otherRoot =
                     AccessibilityNodeData(
@@ -1066,10 +1102,16 @@ class ScreenIntrospectionToolsTest {
                         children = (1..5).map { labelNode("node_other_$it", "other$it") },
                     )
                 stubCaptureWithTree(otherRoot)
-                val text = executeText(buildJsonObject { put("diff", true) })
+                val text =
+                    executeText(
+                        buildJsonObject {
+                            put("diff", true)
+                            put("baseline_snap", baseline)
+                        },
+                    )
 
                 assertFalse(text.contains("diff against the previous"), text)
-                assertTrue(text.contains("hierarchy:"), text)
+                assertTrue(text.contains("node_id\tclass\t"), text)
             }
 
         @Test
@@ -1077,13 +1119,14 @@ class ScreenIntrospectionToolsTest {
         fun diffFallsBackWhenOutputOptionsChanged() =
             runTest {
                 stubCaptureWithTree(baseTree())
-                executeText(null)
+                val baseline = snapId(executeText(null))
 
                 val text =
                     executeText(
                         buildJsonObject {
                             put("diff", true)
-                            put("include_hierarchy", false)
+                            put("baseline_snap", baseline)
+                            put("include_hierarchy", true)
                         },
                     )
 
@@ -1206,11 +1249,11 @@ class ScreenIntrospectionToolsTest {
                 )
 
                 val full = executeText(null)
-                assertTrue(full.lines().any { it.startsWith("node_label\t") }, full)
-                assertTrue(full.lines().any { it.startsWith("node_button\t") }, full)
+                assertTrue(full.lines().any { it.matches(Regex("^(?:[0-9]+\t|-\t)?node_label\t.*")) }, full)
+                assertTrue(full.lines().any { it.matches(Regex("^(?:[0-9]+\t|-\t)?node_button\t.*")) }, full)
 
                 val filtered = executeText(buildJsonObject { put("interactive_only", true) })
-                assertTrue(filtered.lines().any { it.startsWith("node_button\t") }, filtered)
+                assertTrue(filtered.lines().any { it.matches(Regex("^(?:[0-9]+\t|-\t)?node_button\t.*")) }, filtered)
                 assertFalse(filtered.lines().any { it.contains("node_label") }, filtered)
                 assertFalse(filtered.lines().any { it.contains("node_root") }, filtered)
             }
@@ -1223,7 +1266,7 @@ class ScreenIntrospectionToolsTest {
 
                 val text = executeText(buildJsonObject { put("interactive_only", false) })
 
-                assertTrue(text.lines().any { it.startsWith("node_label\t") }, text)
+                assertTrue(text.lines().any { it.matches(Regex("^(?:[0-9]+\t|-\t)?node_label\t.*")) }, text)
             }
 
         @Test
@@ -1233,7 +1276,7 @@ class ScreenIntrospectionToolsTest {
                 stubCaptureWithTree(
                     screenTree(listOf(labelNode("node_label", "Hello"), buttonNode("node_button", "Save"))),
                 )
-                executeText(buildJsonObject { put("interactive_only", true) })
+                val baseline = snapId(executeText(buildJsonObject { put("interactive_only", true) }))
 
                 stubCaptureWithTree(
                     screenTree(listOf(labelNode("node_label", "Changed"), buttonNode("node_button", "Save"))),
@@ -1243,6 +1286,7 @@ class ScreenIntrospectionToolsTest {
                         buildJsonObject {
                             put("interactive_only", true)
                             put("diff", true)
+                            put("baseline_snap", baseline)
                         },
                     )
 
@@ -1259,7 +1303,7 @@ class ScreenIntrospectionToolsTest {
                 stubCaptureWithTree(
                     screenTree(listOf(labelNode("node_label", "Hello")) + buttons.map { buttonNode(it, "Save") }),
                 )
-                executeText(buildJsonObject { put("interactive_only", true) })
+                val baseline = snapId(executeText(buildJsonObject { put("interactive_only", true) }))
 
                 stubCaptureWithTree(
                     screenTree(
@@ -1272,11 +1316,16 @@ class ScreenIntrospectionToolsTest {
                         buildJsonObject {
                             put("interactive_only", true)
                             put("diff", true)
+                            put("baseline_snap", baseline)
                         },
                     )
 
                 assertTrue(text.contains("+0 added, ~1 changed, -0 removed"), text)
-                assertTrue(text.lines().any { it.startsWith("~node_button_1\t") && it.contains("Send") }, text)
+                val changedButton = Regex("^~(?:[0-9]+\t|-\t)?node_button_1\t.*")
+                assertTrue(
+                    text.lines().any { changedButton.matches(it) && it.contains("Send") },
+                    text,
+                )
             }
 
         @Test
@@ -1286,14 +1335,22 @@ class ScreenIntrospectionToolsTest {
                 stubCaptureWithTree(
                     screenTree(listOf(labelNode("node_label", "Hello"), buttonNode("node_button", "Save"))),
                 )
-                executeText(buildJsonObject { put("interactive_only", true) })
+                val baseline = snapId(executeText(buildJsonObject { put("interactive_only", true) }))
 
-                val text = executeText(buildJsonObject { put("diff", true) })
+                val text =
+                    executeText(
+                        buildJsonObject {
+                            put("diff", true)
+                            put("baseline_snap", baseline)
+                        },
+                    )
 
                 assertFalse(text.contains("diff against the previous"), text)
-                assertTrue(text.contains("hierarchy:"), text)
+                assertTrue(text.contains("node_id\tclass\t"), text)
             }
     }
+
+    private fun snapId(text: String): String = Regex("snap:(\\S+)").find(text)!!.groupValues[1]
 
     private companion object {
         const val MIXED_LEAF_COUNT = 300

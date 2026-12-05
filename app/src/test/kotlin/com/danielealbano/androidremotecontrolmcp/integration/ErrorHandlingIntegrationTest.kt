@@ -160,7 +160,7 @@ class ErrorHandlingIntegrationTest {
         }
 
     @Test
-    fun `wait_for_node timeout returns informational non-error result`() =
+    fun `wait_for_node timeout returns a tool error`() =
         runTest {
             mockkStatic(SystemClock::class)
             try {
@@ -173,8 +173,8 @@ class ErrorHandlingIntegrationTest {
 
                 val deps = McpIntegrationTestHelper.createMockDependencies()
                 McpIntegrationTestHelper.setupMultiWindowMock(deps, sampleTree, sampleScreenInfo)
-                // No findElements mock needed — rawNodeExists returns false
-                // (raw node properties are null/0/empty by default), findElements is never called
+                every { deps.elementFinder.findElements(any<List<WindowData>>(), any(), any(), any()) } returns
+                    emptyList()
 
                 McpIntegrationTestHelper.withTestApplication(deps) { client, _ ->
                     val result =
@@ -188,9 +188,9 @@ class ErrorHandlingIntegrationTest {
                                     "timeout" to 1000,
                                 ),
                         )
-                    assertNotEquals(true, result.isError)
+                    assertEquals(true, result.isError)
                     val text = (result.content[0] as TextContent).text
-                    assertTrue(text.contains("timed out"))
+                    assertTrue(text.contains("Wait timed out"))
                 }
             } finally {
                 unmockkStatic(SystemClock::class)
@@ -198,7 +198,7 @@ class ErrorHandlingIntegrationTest {
         }
 
     @Test
-    fun `wait_for_idle timeout returns informational non-error result`() =
+    fun `legacy idle similarity timeout returns informational non-error result`() =
         runTest {
             mockkStatic(SystemClock::class)
             try {
@@ -242,7 +242,7 @@ class ErrorHandlingIntegrationTest {
                     val result =
                         client.callTool(
                             name = "android_wait",
-                            arguments = mapOf("condition" to "idle", "timeout" to 1000),
+                            arguments = mapOf("condition" to "idle", "timeout" to 1000, "match_percentage" to 100),
                         )
                     assertNotEquals(true, result.isError)
                     val text = (result.content[0] as TextContent).text

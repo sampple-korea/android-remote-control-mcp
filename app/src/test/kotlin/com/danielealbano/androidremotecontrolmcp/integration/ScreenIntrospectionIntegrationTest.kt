@@ -238,7 +238,7 @@ class ScreenIntrospectionIntegrationTest {
                     )
                 assertNotEquals(true, result.isError)
                 val text = (result.content[0] as TextContent).text
-                assertTrue(text.contains("note:offscreen nodes are not listed (include_offscreen=false)"), text)
+                assertFalse(text.contains("note:offscreen"), text)
                 assertFalse(text.lines().contains("hierarchy:"), text)
                 assertTrue(text.contains("node_btn"), text)
             }
@@ -266,10 +266,14 @@ class ScreenIntrospectionIntegrationTest {
             )
 
             McpIntegrationTestHelper.withTestApplication(deps) { client, _ ->
-                val result = client.callTool(name = "android_get_screen_state", arguments = emptyMap())
+                val result =
+                    client.callTool(
+                        name = "android_get_screen_state",
+                        arguments = mapOf("include_hierarchy" to true),
+                    )
                 assertNotEquals(true, result.isError)
                 val text = (result.content[0] as TextContent).text
-                assertTrue(text.contains("\nnode_bar\tView\t-\t-\t-\t0,500,1080,600\ton,ena\n"), text)
+                assertTrue(text.lines().any { it.contains("node_bar\tView\t-\t-\t-\t0,500,1080,600\t-") }, text)
                 assertTrue(
                     text.contains("\nNodes with actions:\n\n* node_bar: Upvote¦Downvote\nhierarchy:\n"),
                     text,

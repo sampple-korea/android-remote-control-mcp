@@ -130,8 +130,8 @@ class CompactTreeFormatterTest {
                 )
             val output = formatter.format(tree, "com.example", ".Main", defaultScreenInfo)
             val lines = output.lines()
-            // notes + metadata + header = 7 lines + hierarchy: label = 8 lines, no data rows
-            assertEquals(8, lines.size)
+            // metadata + header = 3 lines + hierarchy: label = 4 lines, no data rows
+            assertEquals(4, lines.size)
         }
 
         @Test
@@ -155,13 +155,13 @@ class CompactTreeFormatterTest {
             val output = formatter.format(parent, "com.example", ".Main", defaultScreenInfo)
             val lines = output.lines()
             // Parent is filtered, child appears + hierarchy: + hierarchy node
-            assertEquals(10, lines.size)
-            assertTrue(lines[7].startsWith("node_child\t"))
+            assertEquals(6, lines.size)
+            assertTrue(lines[3].startsWith("node_child\t"))
         }
 
         @Test
-        @DisplayName("includes non-visible nodes that pass filter")
-        fun includesNonVisibleNodesThatPassFilter() {
+        @DisplayName("includes non-visible nodes only when requested")
+        fun includesNonVisibleNodesOnlyWhenRequested() {
             val tree =
                 makeNode(
                     id = "node_hidden",
@@ -171,14 +171,15 @@ class CompactTreeFormatterTest {
                     enabled = true,
                 )
             val output = formatter.format(tree, "com.example", ".Main", defaultScreenInfo)
-            val lines = output.lines()
-            // data row + hierarchy: + hierarchy node = 10 lines
-            assertEquals(10, lines.size)
-            assertTrue(lines[7].contains("node_hidden"))
-            // Check the flags column (last tab-separated field) starts with "off"
-            val flags = lines[7].split("\t").last()
-            assertTrue(flags.startsWith("off"), "Flags should start with 'off' but was: $flags")
-            assertFalse(flags.startsWith("on"), "Flags should not start with 'on' but was: $flags")
+            assertFalse(output.contains("node_hidden"))
+            val window = WindowData(windowId = 1, windowType = "APPLICATION", tree = tree)
+            val withOffscreen =
+                formatter.formatMultiWindow(
+                    PaginationTestTrees.result(window),
+                    defaultScreenInfo,
+                    ScreenStateFormatOptions(includeOffscreen = true),
+                )
+            assertTrue(withOffscreen.lines().any { it.startsWith("node_hidden\t") && it.endsWith("\toff") })
         }
 
         @Test
@@ -198,8 +199,8 @@ class CompactTreeFormatterTest {
                 )
             val output = formatter.format(tree, "com.example", ".Main", defaultScreenInfo)
             val lines = output.lines()
-            // notes + metadata + header = 7 lines + hierarchy: label = 8 lines
-            assertEquals(8, lines.size)
+            // metadata + header = 3 lines + hierarchy: label = 4 lines
+            assertEquals(4, lines.size)
         }
 
         @Test
@@ -209,11 +210,12 @@ class CompactTreeFormatterTest {
                 makeNode(
                     id = "node_a",
                     text = "Test",
+                    visible = true,
                     bounds = BoundsData(10, 20, 300, 400),
                 )
             val output = formatter.format(tree, "com.example", ".Main", defaultScreenInfo)
             val lines = output.lines()
-            assertTrue(lines[7].contains("10,20,300,400"))
+            assertTrue(lines[3].contains("10,20,300,400"))
         }
     }
 
@@ -916,7 +918,12 @@ class CompactTreeFormatterTest {
                             ),
                         ),
                 )
-            val output = formatter.formatMultiWindow(result, defaultScreenInfo)
+            val output =
+                formatter.formatMultiWindow(
+                    result,
+                    defaultScreenInfo,
+                    ScreenStateFormatOptions(includeHierarchy = true),
+                )
             val lines = output.lines()
             val hierarchyIndices = lines.indices.filter { lines[it] == CompactTreeFormatter.HIERARCHY_HEADER }
             assertEquals(2, hierarchyIndices.size, "Each window should have its own hierarchy: section")
@@ -939,7 +946,14 @@ class CompactTreeFormatterTest {
             val total = formatter.countKeptNodes(result)
             val size = CompactTreeFormatter.PAGE_SIZE
             val pages = if (total <= 0) 1 else (total + size - 1) / size
-            return ScreenStateSnapshot(id, result, defaultScreenInfo, total, pages)
+            return ScreenStateSnapshot(
+                id,
+                result,
+                defaultScreenInfo,
+                total,
+                pages,
+                ScreenStateFormatOptions(includeHierarchy = true),
+            )
         }
 
         private fun tsvRows(pageText: String): List<String> {
@@ -1017,7 +1031,12 @@ class CompactTreeFormatterTest {
         @DisplayName("page hierarchy indentation equals full hierarchy")
         fun pageHierarchyIndentationEqualsFullHierarchy() {
             val result = PaginationTestTrees.result(PaginationTestTrees.keptNodeWindow(448))
-            val full = formatter.formatMultiWindow(result, defaultScreenInfo)
+            val full =
+                formatter.formatMultiWindow(
+                    result,
+                    defaultScreenInfo,
+                    ScreenStateFormatOptions(includeHierarchy = true),
+                )
             val page2 = formatter.formatMultiWindowPage(snapshotOf(result), 2)
             // leaf_198 sits at depth 2 (anc_0 -> anc_1 -> leaf) => 4-space indent, in BOTH outputs
             assertTrue(full.lines().contains("    node_leaf_198"))
@@ -1077,7 +1096,7 @@ class CompactTreeFormatterTest {
     @Nested
     @DisplayName("output options")
     inner class OutputOptionsTests {
-        private val noOffscreen = ScreenStateFormatOptions(includeOffscreen = false)
+        private val noOffscreen = ScreenStateFormatOptions(includeHierarchy = true)
         private val noHierarchy = ScreenStateFormatOptions(includeHierarchy = false)
 
         /**
@@ -1135,31 +1154,12 @@ class CompactTreeFormatterTest {
             listOf(
                 "--- window:1 type:APPLICATION pkg:com.example.app title:unknown layer:0 focused:false ---",
                 CompactTreeFormatter.HEADER,
-                "node_list\t-\t-\t-\tapp:id/list\t0,0,100,100\ton,scr",
-                "node_row_on\t-\tOn\t-\t-\t0,0,100,100\ton",
-                "node_row_off\t-\tOff\t-\t-\t0,0,100,100\toff",
-                "node_wrapper_off\t-\t-\t-\tapp:id/wrapper\t0,0,100,100\toff",
-                "node_child_on\t-\tChild\t-\t-\t0,0,100,100\ton",
-                "node_page_off\t-\t-\t-\tapp:id/page2\t0,0,100,100\toff",
-                "node_hidden_text\t-\tHidden\t-\t-\t0,0,100,100\toff",
-                CompactTreeFormatter.HIERARCHY_HEADER,
-                "node_list",
-                "  node_row_on",
-                "  node_row_off",
-                "  node_wrapper_off",
-                "    node_child_on",
-                "node_page_off",
-                "  node_hidden_text",
+                "node_list\t-\t-\t-\tapp:id/list\t0,0,100,100\tscr,dis",
+                "node_row_on\t-\tOn\t-\t-\t0,0,100,100\tdis",
+                "node_child_on\t-\tChild\t-\t-\t0,0,100,100\tdis",
             )
 
-        private val defaultNotes =
-            listOf(
-                CompactTreeFormatter.NOTE_LINE,
-                CompactTreeFormatter.NOTE_LINE_CUSTOM_ELEMENTS,
-                CompactTreeFormatter.NOTE_LINE_FLAGS_LEGEND,
-                CompactTreeFormatter.NOTE_LINE_OFFSCREEN_HINT,
-                "screen:1080x2400 density:420 orientation:portrait",
-            )
+        private val defaultNotes = listOf("screen:1080x2400 density:420 orientation:portrait")
 
         @Test
         @DisplayName("default options give the exact full output")
@@ -1181,7 +1181,7 @@ class CompactTreeFormatterTest {
             val expected =
                 (
                     defaultNotes +
-                        "page:1/1 snapshot:snap nodes:1-7/7" +
+                        "page:1/1 snapshot:snap nodes:1-3/3" +
                         mixedDefaultBody +
                         (
                             "note:end of snapshot (page 1/1). You do NOT need to have fetched every page; " +
@@ -1219,12 +1219,12 @@ class CompactTreeFormatterTest {
         }
 
         @Test
-        @DisplayName("include_offscreen=false lists on-screen nodes only and swaps the offscreen note")
+        @DisplayName("include_offscreen=false lists on-screen nodes only")
         fun includeOffscreenFalseListsOnScreenNodesOnly() {
             val output = formatter.formatMultiWindow(mixedResult(), defaultScreenInfo, noOffscreen)
 
             assertEquals(listOf("node_list", "node_row_on", "node_child_on"), rowIds(output))
-            assertTrue(output.contains(CompactTreeFormatter.NOTE_LINE_OFFSCREEN_OMITTED))
+            assertFalse(output.contains("note:offscreen"))
             assertFalse(output.contains(CompactTreeFormatter.NOTE_LINE_OFFSCREEN_HINT))
         }
 
@@ -1237,9 +1237,14 @@ class CompactTreeFormatterTest {
         }
 
         @Test
-        @DisplayName("include_offscreen=true (default) still lists off-screen nodes")
-        fun includeOffscreenDefaultListsOffScreenNodes() {
-            val output = formatter.formatMultiWindow(mixedResult(), defaultScreenInfo)
+        @DisplayName("include_offscreen=true lists off-screen nodes")
+        fun includeOffscreenTrueListsOffScreenNodes() {
+            val output =
+                formatter.formatMultiWindow(
+                    mixedResult(),
+                    defaultScreenInfo,
+                    ScreenStateFormatOptions(includeOffscreen = true),
+                )
 
             assertEquals(
                 listOf(
@@ -1253,7 +1258,7 @@ class CompactTreeFormatterTest {
                 ),
                 rowIds(output),
             )
-            assertTrue(output.contains(CompactTreeFormatter.NOTE_LINE_OFFSCREEN_HINT))
+            assertFalse(output.contains("note:offscreen"))
         }
 
         private val interactiveOnly = ScreenStateFormatOptions(interactiveOnly = true)
@@ -1317,7 +1322,12 @@ class CompactTreeFormatterTest {
         @Test
         @DisplayName("interactive_only nests an interactive node under its nearest listed ancestor")
         fun interactiveOnlyNestsUnderNearestListedAncestor() {
-            val output = formatter.formatMultiWindow(interactiveResult(), defaultScreenInfo, interactiveOnly)
+            val output =
+                formatter.formatMultiWindow(
+                    interactiveResult(),
+                    defaultScreenInfo,
+                    interactiveOnly.copy(includeHierarchy = true),
+                )
 
             // The field's panel is not listed, so the field surfaces at the top level; the item
             // button stays nested under its scrollable (listed) parent.
@@ -1358,7 +1368,8 @@ class CompactTreeFormatterTest {
             val output = formatter.formatMultiWindow(result, defaultScreenInfo, noHierarchy)
 
             assertFalse(output.lines().contains(CompactTreeFormatter.HIERARCHY_HEADER))
-            assertEquals(rowIds(formatter.formatMultiWindow(result, defaultScreenInfo)), rowIds(output))
+            val withHierarchy = ScreenStateFormatOptions(includeHierarchy = true)
+            assertEquals(rowIds(formatter.formatMultiWindow(result, defaultScreenInfo, withHierarchy)), rowIds(output))
         }
 
         @Test
@@ -1373,7 +1384,12 @@ class CompactTreeFormatterTest {
                         ),
                 )
 
-            val withHierarchy = formatter.formatMultiWindow(result, defaultScreenInfo)
+            val withHierarchy =
+                formatter.formatMultiWindow(
+                    result,
+                    defaultScreenInfo,
+                    ScreenStateFormatOptions(includeHierarchy = true),
+                )
             val output = formatter.formatMultiWindow(result, defaultScreenInfo, noHierarchy)
 
             assertEquals(2, withHierarchy.lines().count { it == CompactTreeFormatter.HIERARCHY_HEADER })
@@ -1389,7 +1405,15 @@ class CompactTreeFormatterTest {
             val w2 = PaginationTestTrees.keptNodeWindow(98, windowId = 2, packageName = "com.app2")
             val result = MultiWindowResult(windows = listOf(w1, w2))
             val total = formatter.countKeptNodes(result, noHierarchy)
-            val withHierarchy = ScreenStateSnapshot("snap", result, defaultScreenInfo, total, 2)
+            val withHierarchy =
+                ScreenStateSnapshot(
+                    "snap",
+                    result,
+                    defaultScreenInfo,
+                    total,
+                    2,
+                    ScreenStateFormatOptions(includeHierarchy = true),
+                )
             val snapshot = ScreenStateSnapshot("snap", result, defaultScreenInfo, total, 2, noHierarchy)
 
             val page1 = formatter.formatMultiWindowPage(snapshot, 1)
@@ -1408,7 +1432,7 @@ class CompactTreeFormatterTest {
         fun countKeptNodesCountsListedNodes() {
             val result = mixedResult()
 
-            assertEquals(7, formatter.countKeptNodes(result))
+            assertEquals(7, formatter.countKeptNodes(result, ScreenStateFormatOptions(includeOffscreen = true)))
             assertEquals(3, formatter.countKeptNodes(result, noOffscreen))
         }
 
@@ -1442,8 +1466,8 @@ class CompactTreeFormatterTest {
                 (rowIds(page1) + rowIds(page2)).filter { it.removePrefix("node_leaf_").toIntOrNull()?.rem(2) == 1 }
             assertEquals(emptyList<String>(), oddLeaves)
             assertFalse(page1.lines().contains(CompactTreeFormatter.HIERARCHY_HEADER))
-            assertTrue(page1.contains(CompactTreeFormatter.NOTE_LINE_OFFSCREEN_OMITTED))
-            assertTrue(page2.contains(CompactTreeFormatter.NOTE_LINE_OFFSCREEN_OMITTED))
+            assertFalse(page1.contains("note:offscreen"))
+            assertFalse(page2.contains("note:offscreen"))
         }
 
         @Test
@@ -1473,10 +1497,6 @@ class CompactTreeFormatterTest {
     inner class ActionsSectionTests {
         private val notes =
             listOf(
-                CompactTreeFormatter.NOTE_LINE,
-                CompactTreeFormatter.NOTE_LINE_CUSTOM_ELEMENTS,
-                CompactTreeFormatter.NOTE_LINE_FLAGS_LEGEND,
-                CompactTreeFormatter.NOTE_LINE_OFFSCREEN_HINT,
                 "screen:1080x2400 density:420 orientation:portrait",
             )
 
@@ -1522,9 +1542,9 @@ class CompactTreeFormatterTest {
                         listOf(
                             windowHeader,
                             CompactTreeFormatter.HEADER,
-                            "node_title\t-\tTitle\t-\t-\t0,0,100,100\ton",
-                            "node_bar\t-\t-\t-\t-\t0,0,100,100\ton",
-                            "node_share\t-\tShare\t-\t-\t0,0,100,100\toff,clk",
+                            "node_title\t-\tTitle\t-\t-\t0,0,100,100\tdis",
+                            "node_bar\t-\t-\t-\t-\t0,0,100,100\tdis",
+                            "node_share\t-\tShare\t-\t-\t0,0,100,100\toff,clk,dis",
                             "Nodes with actions:",
                             "",
                             "* node_bar: Upvote¦Downvote",
@@ -1536,7 +1556,12 @@ class CompactTreeFormatterTest {
                         )
                 ).joinToString("\n")
 
-            val output = formatter.formatMultiWindow(PaginationTestTrees.result(voteWindow()), defaultScreenInfo)
+            val output =
+                formatter.formatMultiWindow(
+                    PaginationTestTrees.result(voteWindow()),
+                    defaultScreenInfo,
+                    ScreenStateFormatOptions(includeOffscreen = true, includeHierarchy = true),
+                )
 
             assertEquals(expected, output)
         }
@@ -1550,7 +1575,7 @@ class CompactTreeFormatterTest {
                 formatter.formatMultiWindow(
                     result,
                     defaultScreenInfo,
-                    ScreenStateFormatOptions(includeHierarchy = false),
+                    ScreenStateFormatOptions(includeOffscreen = true),
                 )
 
             assertTrue(
@@ -1569,7 +1594,7 @@ class CompactTreeFormatterTest {
                 formatter.formatMultiWindow(
                     PaginationTestTrees.result(voteWindow()),
                     defaultScreenInfo,
-                    ScreenStateFormatOptions(includeOffscreen = false),
+                    ScreenStateFormatOptions(includeHierarchy = true),
                 )
 
             assertTrue(output.contains("Nodes with actions:\n\n* node_bar: Upvote¦Downvote\nhierarchy:"))
@@ -1598,7 +1623,12 @@ class CompactTreeFormatterTest {
 
             val result = MultiWindowResult(windows = listOf(voteWindow(), second))
 
-            val output = formatter.formatMultiWindow(result, defaultScreenInfo)
+            val output =
+                formatter.formatMultiWindow(
+                    result,
+                    defaultScreenInfo,
+                    ScreenStateFormatOptions(includeHierarchy = true),
+                )
 
             assertEquals(2, output.lines().count { it == CompactTreeFormatter.ACTIONS_HEADER })
             val secondBlock = output.substringAfter("--- window:2")
@@ -1613,8 +1643,8 @@ class CompactTreeFormatterTest {
 
             assertTrue(
                 output.contains(
-                    "node_share\t-\tShare\t-\t-\t0,0,100,100\toff,clk\nNodes with actions:\n\n" +
-                        "* node_bar: Upvote¦Downvote\n* node_share: Share post\nhierarchy:\n",
+                    "node_bar\t-\t-\t-\t-\t0,0,100,100\tdis\nNodes with actions:\n\n" +
+                        "* node_bar: Upvote¦Downvote\nhierarchy:\n",
                 ),
             )
         }
@@ -1639,12 +1669,20 @@ class CompactTreeFormatterTest {
                         tree = makeNode(id = "node_root", visible = true, children = leaves),
                     ),
                 )
-            val snapshot = ScreenStateSnapshot("snap1", result, defaultScreenInfo, 250, 2)
+            val snapshot =
+                ScreenStateSnapshot(
+                    "snap1",
+                    result,
+                    defaultScreenInfo,
+                    250,
+                    2,
+                    ScreenStateFormatOptions(includeHierarchy = true),
+                )
 
             val page1 = formatter.formatMultiWindowPage(snapshot, 1)
             val page2 = formatter.formatMultiWindowPage(snapshot, 2)
 
-            assertTrue(page1.contains("node_leaf_199\t-\tLeaf 199\t-\t-\t0,0,100,100\ton\nNodes with actions:\n\n"))
+            assertTrue(page1.contains("node_leaf_199\t-\tLeaf 199\t-\t-\t0,0,100,100\tdis\nNodes with actions:\n\n"))
             assertTrue(page1.contains("\n* node_leaf_0: Upvote\nhierarchy:\n"))
             assertFalse(page2.contains(CompactTreeFormatter.ACTIONS_HEADER))
         }
@@ -1669,7 +1707,15 @@ class CompactTreeFormatterTest {
                         tree = makeNode(id = "node_root", visible = true, children = leaves),
                     ),
                 )
-            val snapshot = ScreenStateSnapshot("snap1", result, defaultScreenInfo, 250, 2)
+            val snapshot =
+                ScreenStateSnapshot(
+                    "snap1",
+                    result,
+                    defaultScreenInfo,
+                    250,
+                    2,
+                    ScreenStateFormatOptions(includeHierarchy = true),
+                )
 
             val page1 = formatter.formatMultiWindowPage(snapshot, 1)
             val page2 = formatter.formatMultiWindowPage(snapshot, 2)

@@ -82,6 +82,9 @@ class CameraToolsTest {
                         ),
                     )
 
+                coEvery { cameraProvider.listPhotoResolutions(any()) } returns emptyList()
+                coEvery { cameraProvider.listVideoResolutions("0") } returns emptyList()
+
                 val result = handler.execute(null)
                 val text = extractTextContent(result)
 

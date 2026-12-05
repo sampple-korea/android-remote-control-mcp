@@ -796,6 +796,7 @@ fun registerUtilityTools(
             treeParser,
             nodeCache,
             NodeTargetResolver(elementFinder, privacyToolGate, substitutor),
+            privacyToolGate,
         ).register(registrar, toolNamePrefix)
     }
     if (perms.isToolEnabled(GetNodeDetailsTool.TOOL_NAME)) {

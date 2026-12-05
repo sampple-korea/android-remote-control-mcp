@@ -509,7 +509,7 @@ class TextInputToolsTest {
             }
 
         @Test
-        fun `rejects empty and overlong text and invalid legacy typing parameters`() =
+        fun `rejects empty and overlong text`() =
             runTest {
                 assertThrows<McpToolException.InvalidParams> {
                     appendTool().execute(
@@ -526,16 +526,6 @@ class TextInputToolsTest {
                             put("mode", "append")
                             put("node_id", "node_edit")
                             put("text", "x".repeat(2001))
-                        },
-                    )
-                }
-                assertThrows<McpToolException.InvalidParams> {
-                    appendTool().execute(
-                        buildJsonObject {
-                            put("mode", "append")
-                            put("node_id", "node_edit")
-                            put("text", "x")
-                            put("typing_speed", 5)
                         },
                     )
                 }

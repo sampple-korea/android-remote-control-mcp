@@ -53,6 +53,11 @@ class CameraToolsIntegrationTest {
                     ),
                 )
 
+            coEvery { deps.cameraProvider.listPhotoResolutions("0") } returns
+                listOf(PhotoResolution(width = 1920, height = 1080, megapixels = 2.1, aspectRatio = "16:9"))
+            coEvery { deps.cameraProvider.listVideoResolutions("0") } returns
+                listOf(VideoResolution(width = 1280, height = 720, aspectRatio = "16:9", qualityLabel = "HD"))
+
             McpIntegrationTestHelper.withTestApplication(deps) { client, _ ->
                 val result =
                     client.callTool(
@@ -64,6 +69,8 @@ class CameraToolsIntegrationTest {
                 assertTrue(text.contains("\"camera_id\":\"0\""))
                 assertTrue(text.contains("\"facing\":\"back\""))
                 assertTrue(text.contains("\"has_flash\":true"))
+                assertTrue(text.contains("\"photo_resolutions\":[{\"width\":1920,\"height\":1080"), text)
+                assertTrue(text.contains("\"video_resolutions\":[{\"width\":1280,\"height\":720"), text)
             }
         }
 
@@ -82,106 +89,6 @@ class CameraToolsIntegrationTest {
                 assertNotEquals(true, result.isError)
                 val text = (result.content[0] as TextContent).text
                 assertEquals("[]", stripUntrustedWarning(text))
-            }
-        }
-
-    // ─────────────────────────────────────────────────────────────────────
-    // list_camera_photo_resolutions
-    // ─────────────────────────────────────────────────────────────────────
-
-    @Test
-    fun `list_camera_photo_resolutions returns resolutions through MCP protocol`() =
-        runTest {
-            val deps = McpIntegrationTestHelper.createMockDependencies()
-            coEvery { deps.cameraProvider.listPhotoResolutions("0") } returns
-                listOf(
-                    PhotoResolution(
-                        width = 1920,
-                        height = 1080,
-                        megapixels = 2.1,
-                        aspectRatio = "16:9",
-                    ),
-                )
-
-            McpIntegrationTestHelper.withTestApplication(deps) { client, _ ->
-                val result =
-                    client.callTool(
-                        name = "android_list_camera_photo_resolutions",
-                        arguments = mapOf("camera_id" to "0"),
-                    )
-                assertNotEquals(true, result.isError)
-                val text = (result.content[0] as TextContent).text
-                assertTrue(text.contains("\"width\":1920"))
-                assertTrue(text.contains("\"height\":1080"))
-            }
-        }
-
-    @Test
-    fun `list_camera_photo_resolutions with invalid camera_id returns error through MCP protocol`() =
-        runTest {
-            val deps = McpIntegrationTestHelper.createMockDependencies()
-            coEvery { deps.cameraProvider.listPhotoResolutions("invalid") } throws
-                McpToolException.ActionFailed("Camera not found: invalid")
-
-            McpIntegrationTestHelper.withTestApplication(deps) { client, _ ->
-                val result =
-                    client.callTool(
-                        name = "android_list_camera_photo_resolutions",
-                        arguments = mapOf("camera_id" to "invalid"),
-                    )
-                assertEquals(true, result.isError)
-                val text = (result.content[0] as TextContent).text
-                assertTrue(text.contains("Camera not found"))
-            }
-        }
-
-    // ─────────────────────────────────────────────────────────────────────
-    // list_camera_video_resolutions
-    // ─────────────────────────────────────────────────────────────────────
-
-    @Test
-    fun `list_camera_video_resolutions returns resolutions through MCP protocol`() =
-        runTest {
-            val deps = McpIntegrationTestHelper.createMockDependencies()
-            coEvery { deps.cameraProvider.listVideoResolutions("0") } returns
-                listOf(
-                    VideoResolution(
-                        width = 1920,
-                        height = 1080,
-                        aspectRatio = "16:9",
-                        qualityLabel = "FHD",
-                    ),
-                )
-
-            McpIntegrationTestHelper.withTestApplication(deps) { client, _ ->
-                val result =
-                    client.callTool(
-                        name = "android_list_camera_video_resolutions",
-                        arguments = mapOf("camera_id" to "0"),
-                    )
-                assertNotEquals(true, result.isError)
-                val text = (result.content[0] as TextContent).text
-                assertTrue(text.contains("\"width\":1920"))
-                assertTrue(text.contains("\"quality_label\":\"FHD\""))
-            }
-        }
-
-    @Test
-    fun `list_camera_video_resolutions with invalid camera_id returns error through MCP protocol`() =
-        runTest {
-            val deps = McpIntegrationTestHelper.createMockDependencies()
-            coEvery { deps.cameraProvider.listVideoResolutions("invalid") } throws
-                McpToolException.ActionFailed("Camera not found: invalid")
-
-            McpIntegrationTestHelper.withTestApplication(deps) { client, _ ->
-                val result =
-                    client.callTool(
-                        name = "android_list_camera_video_resolutions",
-                        arguments = mapOf("camera_id" to "invalid"),
-                    )
-                assertEquals(true, result.isError)
-                val text = (result.content[0] as TextContent).text
-                assertTrue(text.contains("Camera not found"))
             }
         }
 

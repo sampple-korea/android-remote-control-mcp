@@ -224,9 +224,7 @@ class NodeActionIntegrationTest {
                 val tools = client.listTools().tools.associateBy { it.name }
                 val nodeTools =
                     listOf(
-                        "click_node",
-                        "long_click_node",
-                        "tap_node",
+                        "tap",
                         "scroll",
                         "perform_node_action",
                         "edit_text",
@@ -439,14 +437,16 @@ class NodeActionIntegrationTest {
         }
 
     @Test
-    fun `tap_node with valid node_id taps within bounds and returns success`() =
+    fun `tap with valid node_id dispatches a semantic tap and returns success`() =
         runTest {
             val deps = McpIntegrationTestHelper.createMockDependencies()
             McpIntegrationTestHelper.setupMultiWindowMock(deps, sampleTree, sampleScreenInfo)
             every {
                 deps.elementFinder.findNodeById(any<List<WindowData>>(), "node_btn")
             } returns sampleTree.children[0]
-            coEvery { deps.actionExecutor.tap(any(), any()) } returns Result.success(Unit)
+            coEvery {
+                deps.actionExecutor.clickNode("node_btn", any<List<WindowData>>())
+            } returns Result.success(Unit)
 
             McpIntegrationTestHelper.withTestApplication(deps) { client, _ ->
                 val result =
@@ -455,20 +455,19 @@ class NodeActionIntegrationTest {
                         arguments =
                             mapOf(
                                 "type" to "normal",
-                                "method" to "touch",
                                 "return_state" to "none",
                                 "node_id" to "node_btn",
                             ),
                     )
                 assertNotEquals(true, result.isError)
                 val text = (result.content[0] as TextContent).text
-                assertTrue(text.contains("Tap executed"))
+                assertTrue(text.contains("Tap dispatched"))
                 assertTrue(text.contains("node_btn"))
             }
         }
 
     @Test
-    fun `tap_node with non-existent node_id returns node not found error`() =
+    fun `tap with non-existent node_id returns node not found error`() =
         runTest {
             val deps = McpIntegrationTestHelper.createMockDependencies()
             McpIntegrationTestHelper.setupMultiWindowMock(deps, sampleTree, sampleScreenInfo)
@@ -483,14 +482,13 @@ class NodeActionIntegrationTest {
                         arguments =
                             mapOf(
                                 "type" to "normal",
-                                "method" to "touch",
                                 "return_state" to "none",
                                 "node_id" to "node_xyz",
                             ),
                     )
                 assertEquals(true, result.isError)
                 val text = (result.content[0] as TextContent).text
-                assertTrue(text.contains("node_xyz"))
+                assertTrue(text.contains("not found", ignoreCase = true), text)
             }
         }
 
