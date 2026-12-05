@@ -200,9 +200,13 @@ class McpServer(
     ): EmbeddedServer<NettyApplicationEngine, NettyApplicationEngine.Configuration> =
         embeddedServer(
             factory = Netty,
-            port = port,
-            host = host,
-            configure = { configureBootstrap = { childOption(ChannelOption.TCP_NODELAY, true) } },
+            configure = {
+                connector {
+                    this.host = host
+                    this.port = port
+                }
+                configureBootstrap = { childOption(ChannelOption.TCP_NODELAY, true) }
+            },
             module = { configureApplication(ClientIpSource.of(config)) },
         )
 
