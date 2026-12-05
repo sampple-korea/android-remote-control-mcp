@@ -18,6 +18,8 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.danielealbano.androidremotecontrolmcp.R
 import com.danielealbano.androidremotecontrolmcp.data.model.BindingAddress
+import com.danielealbano.androidremotecontrolmcp.data.model.ScreenshotFormat
+import com.danielealbano.androidremotecontrolmcp.data.model.ScreenshotResolution
 import com.danielealbano.androidremotecontrolmcp.data.model.ServerStatus
 import com.danielealbano.androidremotecontrolmcp.ui.components.AppDialog
 import com.danielealbano.androidremotecontrolmcp.ui.components.AppTextField
@@ -134,6 +136,28 @@ fun GeneralSettingsScreen(
         }
 
         Card(modifier = Modifier.fillMaxWidth()) {
+            SmallTitle(text = stringResource(R.string.config_screenshot_format_label))
+            SegmentedChoice(
+                options = ScreenshotFormat.entries.map { it.name },
+                selectedIndex = serverConfig.screenshotFormat.ordinal,
+                onSelect = { viewModel.updateScreenshotFormat(ScreenshotFormat.entries[it]) },
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            )
+            SmallTitle(text = stringResource(R.string.config_screenshot_resolution_label))
+            SegmentedChoice(
+                options =
+                    listOf(
+                        stringResource(R.string.config_screenshot_low),
+                        stringResource(R.string.config_screenshot_medium),
+                        stringResource(R.string.config_screenshot_high),
+                    ),
+                selectedIndex = serverConfig.screenshotResolution.ordinal,
+                onSelect = { viewModel.updateScreenshotResolution(ScreenshotResolution.entries[it]) },
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            )
+        }
+
+        Card(modifier = Modifier.fillMaxWidth()) {
             // Tool-call Indicator Toggle
             SwitchPreference(
                 title = stringResource(R.string.config_tool_call_indicator_label),
@@ -141,6 +165,13 @@ fun GeneralSettingsScreen(
                 checked = serverConfig.toolCallIndicatorEnabled,
                 onCheckedChange = viewModel::updateToolCallIndicatorEnabled,
                 enabled = isEnabled,
+            )
+
+            SwitchPreference(
+                title = stringResource(R.string.config_root_input_label),
+                summary = stringResource(R.string.config_root_input_description),
+                checked = serverConfig.rootInputEnabled,
+                onCheckedChange = viewModel::updateRootInputEnabled,
             )
 
             // Auto-Start Toggle

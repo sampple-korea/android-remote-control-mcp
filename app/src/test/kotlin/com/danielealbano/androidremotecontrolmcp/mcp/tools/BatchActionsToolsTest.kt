@@ -75,7 +75,7 @@ class BatchActionsToolsTest {
     private fun batchArgs(
         vararg steps: Pair<String, JsonObject?>,
         continueOnError: Boolean? = null,
-        returnScreenState: Boolean? = null,
+        returnState: String = "none",
     ): JsonObject =
         buildJsonObject {
             putJsonArray("actions") {
@@ -87,7 +87,7 @@ class BatchActionsToolsTest {
                 }
             }
             continueOnError?.let { put("continue_on_error", it) }
-            returnScreenState?.let { put("return_screen_state", it) }
+            put("return_state", returnState)
         }
 
     private fun resultText(result: CallToolResult): String = (result.content.single() as TextContent).text
@@ -235,27 +235,31 @@ class BatchActionsToolsTest {
     }
 
     @Test
-    fun `return_screen_state appends one fresh capture with a single warning`() =
+    fun `return_state appends one fresh capture with a single warning`() =
         runTest {
             fakeTool("get_screen_state") { McpToolUtils.untrustedTextResult("screen:1080x2400") }
 
-            val result = handler.execute(batchArgs("tap" to null, returnScreenState = true))
+            val result = handler.execute(batchArgs("tap" to null, returnState = "full"))
 
             assertEquals(listOf("tap", "get_screen_state"), calls)
             assertNull(result.isError)
-            val text = resultText(result)
-            assertTrue(text.contains("--- screen state (fresh get_screen_state capture)"), text)
+            val text =
+                result.content
+                    .filterIsInstance<TextContent>()
+                    .last()
+                    .text
+            assertEquals(2, result.content.size)
             assertTrue(text.contains("screen:1080x2400"), text)
             assertEquals(1, text.split(McpToolUtils.UNTRUSTED_CONTENT_WARNING).size - 1, text)
         }
 
     @Test
-    fun `return_screen_state degrades to a note when the tool is unavailable`() =
+    fun `return_state degrades to a note when the tool is unavailable`() =
         runTest {
-            val result = handler.execute(batchArgs("tap" to null, returnScreenState = true))
+            val result = handler.execute(batchArgs("tap" to null, returnState = "full"))
 
             assertNull(result.isError)
-            assertTrue(resultText(result).contains("no screen state returned"), resultText(result))
+            assertTrue((result.content.last() as TextContent).text.contains("screen state unavailable"))
         }
 
     private companion object {

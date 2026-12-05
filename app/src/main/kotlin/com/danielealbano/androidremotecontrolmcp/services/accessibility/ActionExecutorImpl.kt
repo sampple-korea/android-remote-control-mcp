@@ -7,6 +7,8 @@ import android.os.Bundle
 import android.util.Log
 import android.view.ViewConfiguration
 import android.view.accessibility.AccessibilityNodeInfo
+import com.danielealbano.androidremotecontrolmcp.services.root.InputPoint
+import com.danielealbano.androidremotecontrolmcp.services.root.RootInputInjector
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -41,60 +43,81 @@ class ActionExecutorImpl
     constructor(
         private val nodeCache: AccessibilityNodeCache,
         private val treeParser: AccessibilityTreeParser,
+        private val rootInput: RootInputInjector?,
     ) : ActionExecutor {
         // ─────────────────────────────────────────────────────────────────────────
         // Node Actions
         // ─────────────────────────────────────────────────────────────────────────
 
-        /**
-         * Clicks the node identified by [nodeId] in the parsed [tree].
-         *
-         * Finds the corresponding real [AccessibilityNodeInfo] and performs ACTION_CLICK.
-         *
-         * @return [Result.success] if the action was performed, [Result.failure] otherwise.
-         */
         override suspend fun clickNode(
             nodeId: String,
             windows: List<WindowData>,
+            accessibilityOnly: Boolean,
+        ): Result<Unit> =
+            performNodeAction(nodeId, windows, "click") {
+                clickLiveNode(it, longClick = false, accessibilityOnly = accessibilityOnly)
+            }
+
+        override suspend fun longClickNode(
+            nodeId: String,
+            windows: List<WindowData>,
+            accessibilityOnly: Boolean,
+        ): Result<Unit> =
+            performNodeAction(nodeId, windows, "long click") {
+                clickLiveNode(it, longClick = true, accessibilityOnly = accessibilityOnly)
+            }
+
+        private suspend fun clickLiveNode(
+            node: AccessibilityNodeInfo,
+            longClick: Boolean,
+            accessibilityOnly: Boolean,
         ): Result<Unit> {
-            return performNodeAction(nodeId, windows, "click") { realNode ->
-                if (!realNode.isClickable) {
-                    return@performNodeAction Result.failure(
-                        IllegalStateException("Node '$nodeId' is not clickable"),
-                    )
+            if (!node.isVisibleToUser || !node.isEnabled) {
+                return Result.failure(IllegalStateException("Node is hidden or disabled; read the screen again"))
+            }
+            val root = rootInput?.takeIf { !accessibilityOnly && it.isEnabled() }
+            val injected =
+                root?.let { injector ->
+                    unobstructedNodeCenter(node)?.let { injector.injectNodePress(it, longClick) }
                 }
-                val success = realNode.performAction(AccessibilityNodeInfo.ACTION_CLICK)
-                if (success) {
+            return injected ?: accessibilityClick(node, longClick, accessibilityOnly)
+        }
+
+        private suspend fun accessibilityClick(
+            node: AccessibilityNodeInfo,
+            longClick: Boolean,
+            accessibilityOnly: Boolean,
+        ): Result<Unit> {
+            val action = if (longClick) AccessibilityNodeInfo.ACTION_LONG_CLICK else AccessibilityNodeInfo.ACTION_CLICK
+            return when {
+                node.performAction(action) -> {
                     Result.success(Unit)
-                } else {
-                    Result.failure(
-                        RuntimeException("ACTION_CLICK failed on node '$nodeId'"),
-                    )
+                }
+
+                accessibilityOnly || longClick -> {
+                    Result.failure(IllegalStateException("Accessibility click did not dispatch"))
+                }
+
+                promoteNodeClick(node) -> {
+                    Result.success(Unit)
+                }
+
+                else -> {
+                    unobstructedNodeCenter(node)?.let { accessibilityTap(it.x, it.y) }
+                        ?: Result.failure(IllegalStateException("Node click did not dispatch; read the screen again"))
                 }
             }
         }
 
-        /**
-         * Long-clicks the node identified by [nodeId] in the parsed [tree].
-         */
-        override suspend fun longClickNode(
-            nodeId: String,
-            windows: List<WindowData>,
-        ): Result<Unit> {
-            return performNodeAction(nodeId, windows, "long click") { realNode ->
-                if (!realNode.isLongClickable) {
-                    return@performNodeAction Result.failure(
-                        IllegalStateException("Node '$nodeId' is not long-clickable"),
-                    )
-                }
-                val success = realNode.performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK)
-                if (success) {
-                    Result.success(Unit)
-                } else {
-                    Result.failure(
-                        RuntimeException("ACTION_LONG_CLICK failed on node '$nodeId'"),
-                    )
-                }
+        private suspend fun RootInputInjector.injectNodePress(
+            point: NodePressPoint,
+            longClick: Boolean,
+        ): Result<Unit>? {
+            val inputPoint = InputPoint(point.x.toInt(), point.y.toInt())
+            return if (longClick) {
+                swipe(inputPoint, inputPoint, ActionExecutor.DEFAULT_LONG_PRESS_DURATION_MS)
+            } else {
+                tap(point.x, point.y)
             }
         }
 
@@ -226,6 +249,13 @@ class ActionExecutorImpl
             y: Float,
         ): Result<Unit> {
             validateCoordinates(x, y)?.let { return it }
+            return rootInput?.tap(x, y) ?: accessibilityTap(x, y)
+        }
+
+        private suspend fun accessibilityTap(
+            x: Float,
+            y: Float,
+        ): Result<Unit> {
             val path = Path().apply { moveTo(x, y) }
             val stroke =
                 GestureDescription.StrokeDescription(
@@ -247,7 +277,17 @@ class ActionExecutorImpl
             y: Float,
             duration: Long,
         ): Result<Unit> {
-            validateCoordinates(x, y)?.let { return it }
+            val invalid = validateCoordinates(x, y) ?: validateDuration(duration)
+            if (invalid != null) return invalid
+            val point = InputPoint(x.toInt(), y.toInt())
+            return rootInput?.swipe(point, point, duration) ?: accessibilityLongPress(x, y, duration)
+        }
+
+        private suspend fun accessibilityLongPress(
+            x: Float,
+            y: Float,
+            duration: Long,
+        ): Result<Unit> {
             val path = Path().apply { moveTo(x, y) }
             val stroke =
                 GestureDescription.StrokeDescription(
@@ -273,14 +313,19 @@ class ActionExecutorImpl
         ): Result<Unit> {
             validateCoordinates(x, y)?.let { return it }
 
-            val firstResult = tap(x, y)
-            if (firstResult.isFailure) {
-                return firstResult
-            }
+            val root = rootInput
+            val firstRoot = root?.tap(x, y)
+            val firstResult = firstRoot ?: accessibilityTap(x, y)
+            if (firstResult.isFailure) return firstResult
 
             delay(DOUBLE_TAP_GAP_MS)
 
-            return tap(x, y)
+            return if (firstRoot != null) {
+                root?.tap(x, y)
+                    ?: Result.failure(IllegalStateException("Root input unavailable for second double-tap stroke"))
+            } else {
+                accessibilityTap(x, y)
+            }
         }
 
         /**
@@ -297,8 +342,11 @@ class ActionExecutorImpl
             y2: Float,
             duration: Long,
         ): Result<Unit> {
-            validateCoordinates(x1, y1)?.let { return it }
-            validateCoordinates(x2, y2)?.let { return it }
+            val invalid = validateCoordinates(x1, y1) ?: validateCoordinates(x2, y2) ?: validateDuration(duration)
+            if (invalid != null) return invalid
+            val from = InputPoint(x1.toInt(), y1.toInt())
+            val to = InputPoint(x2.toInt(), y2.toInt())
+            rootInput?.swipe(from, to, duration)?.let { return it }
             val path =
                 Path().apply {
                     moveTo(x1, y1)
@@ -788,7 +836,7 @@ class ActionExecutorImpl
             nodeId: String,
             windows: List<WindowData>,
             actionName: String,
-            action: (AccessibilityNodeInfo) -> Result<Unit>,
+            action: suspend (AccessibilityNodeInfo) -> Result<Unit>,
         ): Result<Unit> {
             val service =
                 McpAccessibilityService.instance
@@ -1087,7 +1135,7 @@ class ActionExecutorImpl
             x: Float,
             y: Float,
         ): Result<Unit>? {
-            if (x < 0f || y < 0f) {
+            if (!isValidCoordinate(x) || !isValidCoordinate(y)) {
                 return Result.failure(
                     IllegalArgumentException(
                         "Coordinates must be non-negative: ($x, $y)",
@@ -1096,6 +1144,11 @@ class ActionExecutorImpl
             }
             return null
         }
+
+        private fun validateDuration(duration: Long): Result<Unit>? =
+            if (duration > 0L) null else Result.failure(IllegalArgumentException("Duration must be positive"))
+
+        private fun isValidCoordinate(value: Float): Boolean = value.isFinite() && value >= 0f
 
         companion object {
             private const val TAG = "MCP:ActionExecutor"

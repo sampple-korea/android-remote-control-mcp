@@ -1,11 +1,13 @@
 package com.danielealbano.androidremotecontrolmcp.services.accessibility
 
+import com.danielealbano.androidremotecontrolmcp.privacy.SCREEN_POLICY_OFF
+
 /**
  * Immutable snapshot of a captured screen state, retained for cursor-based pagination of
  * get_screen_state. Holds only serializable data (no live AccessibilityNodeInfo references),
  * so it is safe to retain across calls.
  *
- * @property id Capture identifier: base36 of System.currentTimeMillis() at capture time.
+ * @property id Opaque capture identifier.
  * @property result Parsed multi-window accessibility data captured at snapshot time.
  * @property screenInfo Screen dimensions/orientation captured at snapshot time.
  * @property totalKeptNodes Total number of kept TSV nodes across all windows.
@@ -19,6 +21,8 @@ data class ScreenStateSnapshot(
     val totalKeptNodes: Int,
     val totalPages: Int,
     val options: ScreenStateFormatOptions = ScreenStateFormatOptions(),
+    val indices: Map<String, Int> = emptyMap(),
+    val policySignature: String = SCREEN_POLICY_OFF,
 )
 
 /**
@@ -32,6 +36,17 @@ interface ScreenStateSnapshotCache {
     fun store(snapshot: ScreenStateSnapshot)
 
     fun get(id: String): ScreenStateSnapshot?
+
+    fun storeForCaller(
+        caller: String,
+        id: String,
+        snapshot: ScreenStateSnapshot,
+    )
+
+    fun getForCaller(
+        caller: String,
+        id: String,
+    ): ScreenStateSnapshot?
 
     fun clear()
 }

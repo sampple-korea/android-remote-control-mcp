@@ -16,6 +16,7 @@ import com.danielealbano.androidremotecontrolmcp.services.accessibility.Accessib
 import com.danielealbano.androidremotecontrolmcp.services.accessibility.ActionExecutor
 import com.danielealbano.androidremotecontrolmcp.services.accessibility.CachedNode
 import com.danielealbano.androidremotecontrolmcp.services.accessibility.ElementFinder
+import com.danielealbano.androidremotecontrolmcp.services.accessibility.ElementInfo
 import com.danielealbano.androidremotecontrolmcp.services.accessibility.FindBy
 import com.danielealbano.androidremotecontrolmcp.services.accessibility.MultiWindowResult
 import com.danielealbano.androidremotecontrolmcp.services.accessibility.NodeActionLabels
@@ -355,7 +356,9 @@ class PerformNodeActionTool
         fun register(
             registrar: LoggedToolRegistrar,
             toolNamePrefix: String,
+            targets: SnapshotTargetResolver? = null,
         ) {
+            val responder = ActionStateResponder(registrar, toolNamePrefix)
             registrar.addTool(
                 toolName = TOOL_NAME,
                 name = "$toolNamePrefix$TOOL_NAME",
@@ -371,6 +374,8 @@ class PerformNodeActionTool
                         properties =
                             buildJsonObject {
                                 putNodeTargetProperties(toolNamePrefix)
+                                addSnapshotTargetProperties()
+                                addActionStateProperties()
                                 putJsonObject(PARAM_ACTION) {
                                     put("type", "string")
                                     put("description", "The action's label, exactly as listed (case-sensitive)")
@@ -378,7 +383,11 @@ class PerformNodeActionTool
                             },
                         required = listOf(PARAM_ACTION),
                     ),
-            ) { request -> execute(request.arguments) }
+            ) { request ->
+                responder.execute(request.arguments) {
+                    execute(targets?.singular(request.arguments) ?: request.arguments)
+                }
+            }
         }
 
         companion object {
@@ -510,6 +519,18 @@ class TapNodeTool
         }
     }
 
+internal sealed interface ScrollTargetResult {
+    data class Visible(
+        val node: AccessibilityNodeData,
+        val windows: List<WindowData>,
+        val scrolls: Int,
+    ) : ScrollTargetResult
+
+    data class Ambiguous(
+        val result: CallToolResult,
+    ) : ScrollTargetResult
+}
+
 /**
  * The scroll-until-visible engine behind [UnifiedScrollTool]'s `until` mode (formerly the
  * scroll_to_node tool).
@@ -594,14 +615,30 @@ class ScrollToNodeTool
             ) : Refound
         }
 
-        suspend fun execute(arguments: JsonObject?): CallToolResult {
-            val target = targetResolver.parse(arguments)
-            val direction = requireScrollDirection(arguments)
+        suspend fun execute(arguments: JsonObject?): CallToolResult =
+            when (val result = scrollToVisible(targetResolver.parse(arguments), requireScrollDirection(arguments))) {
+                is ScrollTargetResult.Ambiguous -> {
+                    result.result
+                }
 
-            // Parse multi-window trees and find the node (a selector matches on- and off-screen nodes)
+                is ScrollTargetResult.Visible -> {
+                    McpToolUtils.textResult(
+                        if (result.scrolls == 0) {
+                            "Node '${result.node.id}' is already visible"
+                        } else {
+                            "Scrolled to node '${result.node.id}' (${result.scrolls} scroll(s))"
+                        },
+                    )
+                }
+            }
+
+        internal suspend fun scrollToVisible(
+            target: NodeTarget,
+            direction: ScrollDirection = ScrollDirection.DOWN,
+        ): ScrollTargetResult {
             val result = getFreshWindows(treeParser, accessibilityServiceProvider, nodeCache)
             return when (val resolution = targetResolver.resolve(target, result.windows, onScreenOnly = false)) {
-                is NodeResolution.Ambiguous -> resolution.result
+                is NodeResolution.Ambiguous -> ScrollTargetResult.Ambiguous(resolution.result)
                 is NodeResolution.Resolved -> scrollTo(target, resolution.nodeId, direction, result)
             }
         }
@@ -612,7 +649,7 @@ class ScrollToNodeTool
             nodeId: String,
             direction: ScrollDirection,
             initial: MultiWindowResult,
-        ): CallToolResult {
+        ): ScrollTargetResult {
             val node =
                 elementFinder.findNodeById(initial.windows, nodeId)
                     ?: throw McpToolException.NodeNotFound("Node '$nodeId' not found")
@@ -620,7 +657,7 @@ class ScrollToNodeTool
             // If already visible, return immediately
             if (node.visible) {
                 Log.d(TAG, "scroll_to_node: node '$nodeId' already visible")
-                return McpToolUtils.textResult("Node '$nodeId' is already visible")
+                return ScrollTargetResult.Visible(node, initial.windows, 0)
             }
 
             val container =
@@ -653,7 +690,7 @@ class ScrollToNodeTool
             tracked: TrackedTarget,
             direction: ScrollDirection,
             initial: MultiWindowResult,
-        ): CallToolResult {
+        ): ScrollTargetResult {
             var result = initial
             for (attempt in 1..MAX_SCROLL_ATTEMPTS) {
                 scrollContainer(tracked, direction, result.windows, scrollsDone = attempt - 1)
@@ -673,7 +710,7 @@ class ScrollToNodeTool
                     }
 
                     is Refound.Ambiguous -> {
-                        return refound.result
+                        return ScrollTargetResult.Ambiguous(refound.result)
                     }
 
                     is Refound.Found -> {
@@ -683,9 +720,7 @@ class ScrollToNodeTool
                                 "scroll_to_node: node '${tracked.originalNodeId}' became visible as " +
                                     "'${refound.node.id}' after $attempt scroll(s) (direction=$direction)",
                             )
-                            return McpToolUtils.textResult(
-                                "Scrolled to node '${refound.node.id}' ($attempt scroll(s))",
-                            )
+                            return ScrollTargetResult.Visible(refound.node, result.windows, attempt)
                         }
                     }
                 }
@@ -926,7 +961,10 @@ class UnifiedScrollTool
         private val nodeCache: AccessibilityNodeCache,
         private val targetResolver: NodeTargetResolver,
     ) {
-        suspend fun execute(arguments: JsonObject?): CallToolResult {
+        suspend fun execute(
+            arguments: JsonObject?,
+            tapEnabled: Boolean = false,
+        ): CallToolResult {
             val mode = McpToolUtils.optionalString(arguments, PARAM_MODE, MODE_SCREEN).lowercase()
             return when (mode) {
                 MODE_SCREEN -> {
@@ -948,9 +986,14 @@ class UnifiedScrollTool
                     ).execute(arguments)
                 }
 
+                MODE_FIND -> {
+                    executeFindScroll(arguments, tapEnabled)
+                }
+
                 else -> {
                     throw McpToolException.InvalidParams(
-                        "Parameter '$PARAM_MODE' must be one of: $MODE_SCREEN, $MODE_NODE, $MODE_UNTIL. Got: '$mode'",
+                        "Parameter '$PARAM_MODE' must be one of: " +
+                            "$MODE_SCREEN, $MODE_NODE, $MODE_UNTIL, $MODE_FIND. Got: '$mode'",
                     )
                 }
             }
@@ -1021,11 +1064,79 @@ class UnifiedScrollTool
             return McpToolUtils.textResult("Scrolled node '$nodeId' $directionName")
         }
 
+        private suspend fun executeFindScroll(
+            arguments: JsonObject?,
+            tapEnabled: Boolean,
+        ): CallToolResult {
+            val thenTap = McpToolUtils.optionalBoolean(arguments, "then_tap", false)
+            if (thenTap && !tapEnabled) throw McpToolException.PermissionDenied("tap is disabled")
+            val target =
+                targetResolver.parse(arguments) as? NodeTarget.BySelector
+                    ?: throw McpToolException.InvalidParams("scroll find requires by and value")
+            val limit = findScrollLimit(arguments)
+            val direction =
+                requireScrollDirection(
+                    buildJsonObject {
+                        put("direction", McpToolUtils.optionalString(arguments, "direction", "down"))
+                    },
+                )
+            return findByScrolling(target.selector, direction, limit, thenTap)
+        }
+
+        private fun findScrollLimit(arguments: JsonObject?): Int {
+            val limit = McpToolUtils.optionalInt(arguments, "max_scrolls", DEFAULT_FIND_SCROLLS)
+            if (limit !in 1..MAX_FIND_SCROLLS) {
+                throw McpToolException.InvalidParams("max_scrolls must be between 1 and $MAX_FIND_SCROLLS")
+            }
+            return limit
+        }
+
+        private suspend fun findByScrolling(
+            selector: NodeSelector,
+            direction: ScrollDirection,
+            limit: Int,
+            thenTap: Boolean,
+        ): CallToolResult {
+            val fingerprint = TreeFingerprint()
+            var previous: IntArray? = null
+            var unchanged = 0
+            for (attempt in 0..limit) {
+                val windows = getFreshWindows(treeParser, accessibilityServiceProvider, nodeCache).windows
+                val matches = targetResolver.matches(selector, windows, onScreenOnly = true)
+                if (matches.isNotEmpty()) return reportMatch(selector, matches, windows, thenTap)
+                val current = fingerprint.generate(windows)
+                unchanged = if (previous?.contentEquals(current) == true) unchanged + 1 else 0
+                if (attempt == limit || unchanged >= FIND_UNCHANGED_LIMIT) break
+                previous = current
+                actionExecutor.scroll(direction, ScrollAmount.MEDIUM, 0f).onFailure {
+                    throw McpToolException.ActionFailed("Scroll find did not complete; read the screen again")
+                }
+                kotlinx.coroutines.delay(FIND_SETTLE_MS)
+            }
+            throw McpToolException.NodeNotFound("No visible match within the scroll limit")
+        }
+
+        private suspend fun reportMatch(
+            selector: NodeSelector,
+            matches: List<ElementInfo>,
+            windows: List<WindowData>,
+            thenTap: Boolean,
+        ): CallToolResult {
+            if (matches.size > 1) return targetResolver.ambiguousResult(selector, matches, windows, onScreenOnly = true)
+            val id = matches.single().id
+            if (thenTap) actionExecutor.clickNode(id, windows).onFailure { mapNodeActionException(it, id) }
+            val operation = if (thenTap) "Tapped" else "Found"
+            return McpToolUtils.textResult("$operation node '$id'")
+        }
+
         @Suppress("LongMethod")
         fun register(
             registrar: LoggedToolRegistrar,
             toolNamePrefix: String,
+            targets: SnapshotTargetResolver? = null,
+            tapEnabled: Boolean = false,
         ) {
+            val responder = ActionStateResponder(registrar, toolNamePrefix)
             registrar.addTool(
                 toolName = TOOL_NAME,
                 name = "$toolNamePrefix$TOOL_NAME",
@@ -1053,9 +1164,10 @@ class UnifiedScrollTool
                                             add(JsonPrimitive(MODE_SCREEN))
                                             add(JsonPrimitive(MODE_NODE))
                                             add(JsonPrimitive(MODE_UNTIL))
+                                            add(JsonPrimitive(MODE_FIND))
                                         },
                                     )
-                                    put("description", "Scroll mode: screen | node | until")
+                                    put("description", "Scroll mode: screen | node | until | find")
                                     put("default", MODE_SCREEN)
                                 }
                                 putScrollDirectionProperty("Scroll direction")
@@ -1085,10 +1197,26 @@ class UnifiedScrollTool
                                     put("maximum", MAX_VARIANCE.toInt())
                                 }
                                 putNodeTargetProperties(toolNamePrefix)
+                                addSnapshotTargetProperties()
+                                addActionStateProperties()
+                                putJsonObject("max_scrolls") {
+                                    put("type", "integer")
+                                    put("default", DEFAULT_FIND_SCROLLS)
+                                }
+                                if (tapEnabled) {
+                                    putJsonObject("then_tap") {
+                                        put("type", "boolean")
+                                        put("default", false)
+                                    }
+                                }
                             },
-                        required = listOf(PARAM_SCROLL_DIRECTION),
+                        required = emptyList(),
                     ),
-            ) { request -> execute(request.arguments) }
+            ) { request ->
+                responder.execute(request.arguments) {
+                    execute(targets?.singular(request.arguments) ?: request.arguments, tapEnabled)
+                }
+            }
         }
 
         companion object {
@@ -1098,6 +1226,11 @@ class UnifiedScrollTool
             internal const val MODE_SCREEN = "screen"
             internal const val MODE_NODE = "node"
             internal const val MODE_UNTIL = "until"
+            internal const val MODE_FIND = "find"
+            private const val DEFAULT_FIND_SCROLLS = 8
+            private const val MAX_FIND_SCROLLS = 20
+            private const val FIND_UNCHANGED_LIMIT = 2
+            private const val FIND_SETTLE_MS = 180L
             private const val PERCENT_DIVISOR = 100f
             private val DEFAULT_VARIANCE = ActionExecutor.DEFAULT_SCROLL_VARIANCE_PERCENT * PERCENT_DIVISOR
             private val MAX_VARIANCE = ActionExecutor.MAX_SCROLL_VARIANCE_PERCENT * PERCENT_DIVISOR
@@ -1378,18 +1511,31 @@ fun registerNodeActionTools(
     webViewNodeMerger: WebViewNodeMerger,
     toolNamePrefix: String,
     perms: ToolPermissionsConfig,
+    snapshotTargets: SnapshotTargetResolver? = null,
 ) {
     val targetResolver = NodeTargetResolver(elementFinder, privacyToolGate, substitutor)
+    if (perms.isToolEnabled(UnifiedTapTool.NAME)) {
+        val scroller =
+            ScrollToNodeTool(
+                treeParser,
+                elementFinder,
+                actionExecutor,
+                accessibilityServiceProvider,
+                nodeCache,
+                targetResolver,
+            )
+        UnifiedTapTool(
+            actionExecutor,
+            accessibilityServiceProvider,
+            treeParser,
+            nodeCache,
+            targetResolver,
+            scroller,
+            snapshotTargets,
+        ).register(registrar, toolNamePrefix)
+    }
     if (perms.isToolEnabled(FindNodesTool.TOOL_NAME)) {
         FindNodesTool(treeParser, elementFinder, accessibilityServiceProvider, nodeCache, privacyToolGate, substitutor)
-            .register(registrar, toolNamePrefix)
-    }
-    if (perms.isToolEnabled(ClickNodeTool.TOOL_NAME)) {
-        ClickNodeTool(treeParser, actionExecutor, accessibilityServiceProvider, nodeCache, targetResolver)
-            .register(registrar, toolNamePrefix)
-    }
-    if (perms.isToolEnabled(LongClickNodeTool.TOOL_NAME)) {
-        LongClickNodeTool(treeParser, actionExecutor, accessibilityServiceProvider, nodeCache, targetResolver)
             .register(registrar, toolNamePrefix)
     }
     if (perms.isToolEnabled(PerformNodeActionTool.TOOL_NAME)) {
@@ -1400,11 +1546,7 @@ fun registerNodeActionTools(
             nodeCache,
             targetResolver,
             NodeActionMatcher(privacyToolGate, webViewNodeMerger),
-        ).register(registrar, toolNamePrefix)
-    }
-    if (perms.isToolEnabled(TapNodeTool.TOOL_NAME)) {
-        TapNodeTool(treeParser, elementFinder, actionExecutor, accessibilityServiceProvider, nodeCache, targetResolver)
-            .register(registrar, toolNamePrefix)
+        ).register(registrar, toolNamePrefix, snapshotTargets)
     }
     if (perms.isToolEnabled(UnifiedScrollTool.TOOL_NAME)) {
         UnifiedScrollTool(
@@ -1414,7 +1556,7 @@ fun registerNodeActionTools(
             accessibilityServiceProvider,
             nodeCache,
             targetResolver,
-        ).register(registrar, toolNamePrefix)
+        ).register(registrar, toolNamePrefix, snapshotTargets, perms.isToolEnabled("tap"))
     }
 }
 

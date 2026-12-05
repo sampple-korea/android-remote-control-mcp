@@ -682,14 +682,49 @@ fun registerFileTransferTools(
     toolNamePrefix: String,
     perms: ToolPermissionsConfig,
 ) {
+    val name = "transfer_file"
+    if (!perms.isToolEnabled(name)) return
     val store = DeviceFileChunkStore(context, context.scratchPath?.let { File(it) })
-    if (perms.isToolEnabled(FileTransferToolNames.WRITE_FILE_CHUNK)) {
-        WriteFileChunkHandler(store).register(registrar, toolNamePrefix)
-    }
-    if (perms.isToolEnabled(FileTransferToolNames.READ_FILE_CHUNK)) {
-        ReadFileChunkHandler(store).register(registrar, toolNamePrefix)
-    }
-    if (perms.isToolEnabled(FileTransferToolNames.FILE_INFO)) {
-        FileInfoHandler(store).register(registrar, toolNamePrefix)
+    val operations: Map<String, suspend (JsonObject?) -> CallToolResult> =
+        mapOf(
+            "write_chunk" to WriteFileChunkHandler(store)::execute,
+            "read_chunk" to ReadFileChunkHandler(store)::execute,
+            "info" to FileInfoHandler(store)::execute,
+            "read_root" to ReadRootFileHandler(ElevatedCommandRunner(context))::execute,
+        )
+    registrar.addTool(
+        name,
+        "$toolNamePrefix$name",
+        "Read or write a file chunk, inspect file metadata, or read text lines using elevated access.",
+        ToolSchema(
+            properties =
+                buildJsonObject {
+                    putJsonObject("operation") {
+                        put("type", "string")
+                        put("description", "read_chunk, write_chunk, info, or read_root")
+                    }
+                    putJsonObject("path") { put("type", "string") }
+                    putJsonObject("justification") { put("type", "string") }
+                    putJsonObject("offset") {
+                        put("type", "integer")
+                        put("description", "Byte offset for chunks; line number for read_root")
+                    }
+                    putJsonObject("length") {
+                        put("type", "integer")
+                        put("description", "Chunk length in bytes")
+                    }
+                    putJsonObject("limit") {
+                        put("type", "integer")
+                        put("description", "Number of lines for read_root")
+                    }
+                    putJsonObject("data_base64") { put("type", "string") }
+                    putJsonObject("truncate") { put("type", "boolean") }
+                },
+            required = listOf("operation", "path", "justification"),
+        ),
+    ) { request ->
+        val operation = McpToolUtils.requireString(request.arguments, "operation")
+        val execute = operations[operation] ?: throw McpToolException.InvalidParams("Unknown transfer_file operation")
+        execute(request.arguments)
     }
 }

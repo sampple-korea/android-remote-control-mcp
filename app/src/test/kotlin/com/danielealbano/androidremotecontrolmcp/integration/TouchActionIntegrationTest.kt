@@ -68,9 +68,11 @@ class TouchActionIntegrationTest {
             McpIntegrationTestHelper.withTestApplication(deps) { client, _ ->
                 val result =
                     client.callTool(
-                        name = "android_swipe",
+                        name = "android_gesture",
                         arguments =
                             mapOf(
+                                "type" to "swipe",
+                                "return_state" to "none",
                                 "x1" to 100,
                                 "y1" to 200,
                                 "x2" to 300,

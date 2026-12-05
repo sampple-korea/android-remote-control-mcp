@@ -23,6 +23,7 @@ import com.danielealbano.androidremotecontrolmcp.mcp.CertificateManager
 import com.danielealbano.androidremotecontrolmcp.mcp.HttpsMaterial
 import com.danielealbano.androidremotecontrolmcp.mcp.IdempotencyStore
 import com.danielealbano.androidremotecontrolmcp.mcp.InFlightToolCalls
+import com.danielealbano.androidremotecontrolmcp.mcp.MCP_SERVER_INSTRUCTIONS
 import com.danielealbano.androidremotecontrolmcp.mcp.McpListenerRules
 import com.danielealbano.androidremotecontrolmcp.mcp.McpServer
 import com.danielealbano.androidremotecontrolmcp.mcp.oauth.AuthorizationCodeStore
@@ -35,8 +36,12 @@ import com.danielealbano.androidremotecontrolmcp.privacy.PrivacyModeManager
 import com.danielealbano.androidremotecontrolmcp.privacy.PrivacyModeStatus
 import com.danielealbano.androidremotecontrolmcp.privacy.PseudonymStore
 import com.danielealbano.androidremotecontrolmcp.privacy.ner.NerCache
+import com.danielealbano.androidremotecontrolmcp.services.accessibility.ScreenStateDiffStore
+import com.danielealbano.androidremotecontrolmcp.services.accessibility.ScreenStateIndexStore
 import com.danielealbano.androidremotecontrolmcp.services.accessibility.ScreenStateSnapshotCache
 import com.danielealbano.androidremotecontrolmcp.services.notifications.McpNotificationListenerService
+import com.danielealbano.androidremotecontrolmcp.services.root.RootInputInjector
+import com.danielealbano.androidremotecontrolmcp.services.screencapture.ScreenshotFrameHashStore
 import com.danielealbano.androidremotecontrolmcp.services.sharing.EphemeralFileLinkService
 import com.danielealbano.androidremotecontrolmcp.services.shell.ShellLifecycle
 import com.danielealbano.androidremotecontrolmcp.services.tunnel.TunnelManager
@@ -93,6 +98,12 @@ class McpServerService : Service() {
 
     @Inject lateinit var screenStateSnapshotCache: ScreenStateSnapshotCache
 
+    @Inject lateinit var screenStateDiffStore: ScreenStateDiffStore
+
+    @Inject lateinit var screenStateIndexStore: ScreenStateIndexStore
+
+    @Inject lateinit var screenshotFrameHashStore: ScreenshotFrameHashStore
+
     @Inject lateinit var ephemeralFileLinkService: EphemeralFileLinkService
 
     @Inject lateinit var jwtTokenService: JwtTokenService
@@ -115,6 +126,8 @@ class McpServerService : Service() {
 
     @Inject lateinit var nerCache: NerCache
 
+    @Inject lateinit var rootInputInjector: RootInputInjector
+
     @Inject lateinit var shellLifecycle: ShellLifecycle
 
     @Inject lateinit var idempotencyStore: IdempotencyStore
@@ -131,6 +144,7 @@ class McpServerService : Service() {
     private var mcpServer: McpServer? = null
     private var tunnelObserverJob: Job? = null
     private var approvalObserverJob: Job? = null
+    private var rootSettingsJob: Job? = null
 
     /**
      * Tracks whether the LAST [onStartCommand] action was an explicit stop. Lets [onDestroy] re-commit
@@ -193,6 +207,7 @@ class McpServerService : Service() {
             // Listener settings the UI refuses to start with fail every other start (ADB, boot) the same way
             listenerRules.check(config).startError?.let { throw IllegalStateException(it) }
             shellLifecycle.onServerStart()
+            observeRootInput(config.rootInputEnabled)
             idempotencyStore.onServerStart()
             val toolNamePrefix = McpToolUtils.buildToolNamePrefix(config.deviceSlug)
             Log.i(
@@ -230,6 +245,7 @@ class McpServerService : Service() {
                                     tools = ServerCapabilities.Tools(listChanged = false),
                                 ),
                         ),
+                    instructionsProvider = { MCP_SERVER_INSTRUCTIONS },
                 )
             // ALL signals MUST come from PermissionUtils and CallsPermissions — the SAME sources the UI uses
             // (MainViewModel.refreshPermissionStatus) — so the server-start gate and the settings grey-out
@@ -381,13 +397,38 @@ class McpServerService : Service() {
         tunnelUrl ?: fallbackBaseUrl(activeConfig, NetworkUtils.getDeviceIpAddress(applicationContext))
     }
 
+    private fun observeRootInput(enabled: Boolean) {
+        rootInputInjector.setEnabled(enabled)
+        rootSettingsJob?.cancel()
+        rootSettingsJob =
+            coroutineScope.launch(Dispatchers.Main) {
+                var policy = activeConfig?.privacyModeConfig
+                settingsRepository.serverConfig.collect { config ->
+                    rootInputInjector.setEnabled(config.rootInputEnabled)
+                    if (policy != config.privacyModeConfig) {
+                        clearRetainedScreenState()
+                        policy = config.privacyModeConfig
+                    }
+                }
+            }
+    }
+
+    private fun clearRetainedScreenState() {
+        screenStateSnapshotCache.clear()
+        screenStateDiffStore.clear()
+        screenStateIndexStore.clear()
+        screenshotFrameHashStore.clear()
+    }
+
     override fun onDestroy() {
         // A start still in progress would bring the server, the tunnel and the Privacy Mode model up after this
         // teardown: cancel it and wait for it (it stops at its next suspension point) before releasing anything.
         if (!startTracker.cancelAndAwait()) {
             Log.w(TAG, "Server start still running after ${START_JOIN_TIMEOUT_MS}ms; proceeding with shutdown")
         }
-        screenStateSnapshotCache.clear()
+        rootSettingsJob?.cancel()
+        rootInputInjector.setEnabled(false)
+        clearRetainedScreenState()
         // Release the Privacy Mode model and clear session-scoped pseudonym/NER caches (never persisted).
         privacyModeManager.shutdown()
         pseudonymStore.clear()

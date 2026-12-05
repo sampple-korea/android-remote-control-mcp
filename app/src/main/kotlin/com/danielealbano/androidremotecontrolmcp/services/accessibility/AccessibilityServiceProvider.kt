@@ -19,6 +19,10 @@ interface AccessibilityServiceProvider {
 
     fun getCurrentActivityName(): String?
 
+    fun lastUiChangeMs(): Long = 0L
+
+    fun uiStructureVersion(): Long = 0L
+
     fun getScreenInfo(): ScreenInfo
 
     fun isReady(): Boolean

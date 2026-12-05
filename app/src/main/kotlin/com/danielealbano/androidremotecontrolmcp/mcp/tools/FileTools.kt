@@ -752,16 +752,46 @@ fun registerFileTools(
     if (perms.isToolEnabled(WriteFileHandler.TOOL_NAME)) {
         WriteFileHandler(fileOperationProvider).register(registrar, toolNamePrefix)
     }
-    if (perms.isToolEnabled(AppendFileHandler.TOOL_NAME)) {
-        AppendFileHandler(fileOperationProvider).register(registrar, toolNamePrefix)
-    }
-    if (perms.isToolEnabled(FileReplaceHandler.TOOL_NAME)) {
-        FileReplaceHandler(fileOperationProvider).register(registrar, toolNamePrefix)
-    }
+    if (perms.isToolEnabled("file_edit")) registerFileEdit(registrar, fileOperationProvider, toolNamePrefix)
     if (perms.isToolEnabled(DownloadFromUrlHandler.TOOL_NAME)) {
         DownloadFromUrlHandler(fileOperationProvider).register(registrar, toolNamePrefix)
     }
     if (perms.isToolEnabled(DeleteFileHandler.TOOL_NAME)) {
         DeleteFileHandler(fileOperationProvider).register(registrar, toolNamePrefix)
+    }
+}
+
+private fun registerFileEdit(
+    registrar: LoggedToolRegistrar,
+    provider: FileOperationProvider,
+    prefix: String,
+) {
+    val name = "file_edit"
+    val append = AppendFileHandler(provider)
+    val replace = FileReplaceHandler(provider)
+    registrar.addTool(
+        name,
+        "$prefix$name",
+        "Append text to a file or replace an exact string in a file at an authorized storage location.",
+        ToolSchema(
+            properties =
+                buildJsonObject {
+                    putJsonObject("operation") {
+                        put("type", "string")
+                        put("description", "append or replace")
+                    }
+                    for (key in listOf("location_id", "path", "content", "old_string", "new_string")) {
+                        putJsonObject(key) { put("type", "string") }
+                    }
+                    putJsonObject("replace_all") { put("type", "boolean") }
+                },
+            required = listOf("operation", "location_id", "path"),
+        ),
+    ) { request ->
+        when (McpToolUtils.requireString(request.arguments, "operation")) {
+            "append" -> append.execute(request.arguments)
+            "replace" -> replace.execute(request.arguments)
+            else -> throw McpToolException.InvalidParams("file_edit operation must be append or replace")
+        }
     }
 }

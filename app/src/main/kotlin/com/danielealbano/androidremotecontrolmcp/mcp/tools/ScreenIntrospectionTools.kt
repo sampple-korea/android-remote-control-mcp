@@ -3,10 +3,13 @@
 package com.danielealbano.androidremotecontrolmcp.mcp.tools
 
 import android.graphics.Bitmap
-import android.util.Log
+import com.danielealbano.androidremotecontrolmcp.data.model.ScreenshotFormat
+import com.danielealbano.androidremotecontrolmcp.data.model.ScreenshotResolution
 import com.danielealbano.androidremotecontrolmcp.data.model.ToolPermissionsConfig
+import com.danielealbano.androidremotecontrolmcp.mcp.McpCaller
 import com.danielealbano.androidremotecontrolmcp.mcp.McpToolException
 import com.danielealbano.androidremotecontrolmcp.privacy.PrivacyToolGate
+import com.danielealbano.androidremotecontrolmcp.privacy.SCREEN_POLICY_OFF
 import com.danielealbano.androidremotecontrolmcp.services.accessibility.AccessibilityNodeCache
 import com.danielealbano.androidremotecontrolmcp.services.accessibility.AccessibilityNodeData
 import com.danielealbano.androidremotecontrolmcp.services.accessibility.AccessibilityServiceProvider
@@ -14,10 +17,14 @@ import com.danielealbano.androidremotecontrolmcp.services.accessibility.Accessib
 import com.danielealbano.androidremotecontrolmcp.services.accessibility.ActionExecutor
 import com.danielealbano.androidremotecontrolmcp.services.accessibility.BoundsData
 import com.danielealbano.androidremotecontrolmcp.services.accessibility.CompactTreeFormatter
+import com.danielealbano.androidremotecontrolmcp.services.accessibility.IndexedNode
+import com.danielealbano.androidremotecontrolmcp.services.accessibility.IndexedSnapshot
 import com.danielealbano.androidremotecontrolmcp.services.accessibility.MultiWindowResult
+import com.danielealbano.androidremotecontrolmcp.services.accessibility.NativeCardNodeMerger
 import com.danielealbano.androidremotecontrolmcp.services.accessibility.ScreenInfo
 import com.danielealbano.androidremotecontrolmcp.services.accessibility.ScreenStateDiffStore
 import com.danielealbano.androidremotecontrolmcp.services.accessibility.ScreenStateFormatOptions
+import com.danielealbano.androidremotecontrolmcp.services.accessibility.ScreenStateIndexStore
 import com.danielealbano.androidremotecontrolmcp.services.accessibility.ScreenStateRows
 import com.danielealbano.androidremotecontrolmcp.services.accessibility.ScreenStateSnapshot
 import com.danielealbano.androidremotecontrolmcp.services.accessibility.ScreenStateSnapshotCache
@@ -28,14 +35,21 @@ import com.danielealbano.androidremotecontrolmcp.services.accessibility.computeS
 import com.danielealbano.androidremotecontrolmcp.services.accessibility.countKeptNodes
 import com.danielealbano.androidremotecontrolmcp.services.accessibility.formatMultiWindowPage
 import com.danielealbano.androidremotecontrolmcp.services.accessibility.formatScreenStateDiff
+import com.danielealbano.androidremotecontrolmcp.services.accessibility.isListed
+import com.danielealbano.androidremotecontrolmcp.services.root.RootInputInjector
 import com.danielealbano.androidremotecontrolmcp.services.screencapture.NodeImageCropper
 import com.danielealbano.androidremotecontrolmcp.services.screencapture.ScreenCaptureProvider
 import com.danielealbano.androidremotecontrolmcp.services.screencapture.ScreenshotAnnotator
 import com.danielealbano.androidremotecontrolmcp.services.screencapture.ScreenshotEncoder
+import com.danielealbano.androidremotecontrolmcp.services.screencapture.ScreenshotFrameHashStore
 import com.danielealbano.androidremotecontrolmcp.services.screencapture.ScreenshotRedactor
 import io.modelcontextprotocol.kotlin.sdk.server.Server
 import io.modelcontextprotocol.kotlin.sdk.types.CallToolResult
 import io.modelcontextprotocol.kotlin.sdk.types.ToolSchema
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -46,11 +60,12 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
+import java.security.MessageDigest
+import java.util.UUID
+import java.util.concurrent.atomic.AtomicReference
 import javax.inject.Inject
 import kotlin.math.ceil
 import kotlin.math.floor
-import kotlin.math.max
-import kotlin.math.roundToInt
 
 // ─────────────────────────────────────────────────────────────────────────────
 // get_screen_state
@@ -81,10 +96,16 @@ class GetScreenStateHandler
         private val privacyToolGate: PrivacyToolGate,
         private val screenshotRedactor: ScreenshotRedactor,
         private val screenStateDiffStore: ScreenStateDiffStore,
+        private val indexStore: ScreenStateIndexStore = ScreenStateIndexStore(),
+        rootInput: RootInputInjector? = null,
+        private val hashes: ScreenshotFrameHashStore = ScreenshotFrameHashStore(),
+        private val imageDefaults: suspend () -> Pair<ScreenshotFormat, ScreenshotResolution> = {
+            ScreenshotFormat.WEBP to ScreenshotResolution.MEDIUM
+        },
     ) {
         @Volatile private var includeScreenshotEnabled: Boolean = true
 
-        private val screenSettler = ScreenSettler(accessibilityServiceProvider)
+        private val screenSettler = ScreenSettler(accessibilityServiceProvider) { rootInput?.isActive() == true }
 
         /** A screenshot crop region in real device pixels (right/bottom exclusive). */
         internal data class CropRegion(
@@ -100,13 +121,15 @@ class GetScreenStateHandler
         suspend fun execute(arguments: JsonObject?): CallToolResult {
             val includeScreenshot = parseIncludeScreenshot(arguments)
             // Validated with a cursor too, although the cursor's page keeps the options of its fresh capture
-            val annotate = parseAnnotate(arguments)
-            val cropRegion = parseCropRegion(arguments)
+            val image = if (includeScreenshot) parseImageOptions(arguments) else null
             val formatOptions = parseFormatOptions(arguments)
             // Validated with a cursor too, although both only take effect on a fresh capture
             val diff = McpToolUtils.optionalBoolean(arguments, PARAM_DIFF, false)
             val settle = McpToolUtils.optionalBoolean(arguments, PARAM_SETTLE, false)
             val settleTimeoutMs = parseSettleTimeoutMs(arguments)
+            val caller = currentCoroutineContext()[McpCaller]?.id ?: McpCaller.OPEN
+            val baseline = McpToolUtils.optionalString(arguments, "baseline_snap", "")
+            val policySignature = privacyToolGate.policySignature()
             val cursorElement = arguments?.get("cursor")
             // Absent, JSON null, or a blank string ⇒ fresh cursorless capture (settled behavior 1).
             // A present, non-blank value (INCLUDING a non-primitive object/array) ⇒ paged path,
@@ -117,16 +140,17 @@ class GetScreenStateHandler
                     ((cursorElement as? JsonPrimitive)?.contentOrNull?.isBlank() == true)
             return if (isFresh) {
                 handleFreshRequest(
-                    includeScreenshot,
-                    annotate,
-                    cropRegion,
+                    image,
                     formatOptions,
                     diff,
                     settle,
                     settleTimeoutMs,
+                    SnapshotRequest(caller, baseline, policySignature),
                 )
             } else {
-                McpToolUtils.untrustedTextResult(buildPagedText(cursorElement, includeScreenshot))
+                McpToolUtils.untrustedTextResult(
+                    buildPagedText(cursorElement, includeScreenshot, caller, policySignature),
+                )
             }
         }
 
@@ -198,68 +222,194 @@ class GetScreenStateHandler
 
         private fun parseFormatOptions(arguments: JsonObject?): ScreenStateFormatOptions =
             ScreenStateFormatOptions(
-                includeOffscreen = McpToolUtils.optionalBoolean(arguments, PARAM_INCLUDE_OFFSCREEN, true),
-                includeHierarchy = McpToolUtils.optionalBoolean(arguments, PARAM_INCLUDE_HIERARCHY, true),
+                includeOffscreen = McpToolUtils.optionalBoolean(arguments, PARAM_INCLUDE_OFFSCREEN, false),
+                includeHierarchy = McpToolUtils.optionalBoolean(arguments, PARAM_INCLUDE_HIERARCHY, false),
                 interactiveOnly = McpToolUtils.optionalBoolean(arguments, PARAM_INTERACTIVE_ONLY, false),
             )
 
-        @Suppress("LongParameterList")
+        private data class SnapshotRequest(
+            val caller: String,
+            val baseline: String,
+            val policySignature: String,
+        )
+
+        private data class ImageOptions(
+            val format: ScreenshotFormat,
+            val resolution: ScreenshotResolution,
+            val annotate: Boolean,
+            val crop: CropRegion?,
+            val skipUnchanged: Boolean,
+        )
+
+        private suspend fun parseImageOptions(arguments: JsonObject?): ImageOptions {
+            val (defaultFormat, defaultResolution) = imageDefaults()
+            val format = McpToolUtils.optionalString(arguments, "format", defaultFormat.name.lowercase())
+            val resolution = McpToolUtils.optionalString(arguments, "resolution", defaultResolution.name.lowercase())
+            return ImageOptions(
+                ScreenshotFormat.entries.firstOrNull { it.name.equals(format, ignoreCase = true) }
+                    ?: throw McpToolException.InvalidParams("format must be webp or jpeg"),
+                ScreenshotResolution.entries.firstOrNull { it.name.equals(resolution, ignoreCase = true) }
+                    ?: throw McpToolException.InvalidParams("resolution must be low, medium or high"),
+                parseAnnotate(arguments),
+                parseCropRegion(arguments),
+                McpToolUtils.optionalBoolean(arguments, "skip_unchanged_screenshot", true),
+            )
+        }
+
         private suspend fun handleFreshRequest(
-            includeScreenshot: Boolean,
-            annotate: Boolean,
-            cropRegion: CropRegion?,
+            image: ImageOptions?,
             options: ScreenStateFormatOptions,
             diff: Boolean,
             settle: Boolean,
             settleTimeoutMs: Long,
+            request: SnapshotRequest,
         ): CallToolResult {
-            // Settle BEFORE capturing: right after an action the UI is usually mid-transition, and a
-            // capture taken then shows an animation frame the next action cannot target. A settle
-            // timeout is not an error — the current state is captured anyway.
-            if (settle) {
-                screenSettler.awaitIdle(settleTimeoutMs)
+            if (settle) screenSettler.awaitIdle(settleTimeoutMs)
+            val ownedFrame = AtomicReference<Bitmap?>(null)
+            try {
+                return coroutineScope {
+                    val start = accessibilityServiceProvider.lastUiChangeMs()
+                    val pending =
+                        if (image != null && request.policySignature == SCREEN_POLICY_OFF) {
+                            async(Dispatchers.IO) { captureFrame().also { ownedFrame.getAndSet(it)?.recycle() } }
+                        } else {
+                            null
+                        }
+                    val capture = readScreen(options, diff, request)
+                    if (image == null) {
+                        McpToolUtils.untrustedTextResult(capture.text)
+                    } else {
+                        val bitmap = pending?.await() ?: captureFrame().also { ownedFrame.getAndSet(it)?.recycle() }
+                        ensureCompatibleFrame(start, capture, request)
+                        buildScreenshotResult(bitmap, capture, image, request)
+                    }
+                }
+            } finally {
+                ownedFrame.getAndSet(null)?.recycle()
             }
-            // getFreshWindows clears the framework accessibility cache before reading (see there),
-            // so this fresh capture — and the node cache it populates for element/action tools —
-            // round-trips live even for stale-prone WebView content.
-            // The node cache (used by element/action tools) is populated by getFreshWindows from the
-            // original tree; the merge only collapses the tree shown to the LLM. Merged anchors keep
-            // their original ids, so taps still resolve.
-            val rawResult =
-                webViewNodeMerger.merge(getFreshWindows(treeParser, accessibilityServiceProvider, nodeCache))
+        }
+
+        private data class ScreenRead(
+            val snapshot: ScreenStateSnapshot,
+            val text: String,
+            val flaggedBounds: List<BoundsData>,
+            val version: Long,
+        )
+
+        private suspend fun readScreen(
+            options: ScreenStateFormatOptions,
+            diff: Boolean,
+            request: SnapshotRequest,
+        ): ScreenRead {
+            val version = accessibilityServiceProvider.uiStructureVersion()
+            val windows = getFreshWindows(treeParser, accessibilityServiceProvider, nodeCache)
+            val rawResult = webViewNodeMerger.merge(windows)
+            val packageName = accessibilityServiceProvider.getCurrentPackageName()
+            screenSettler.recordTreeWebContent(packageName, rawResult.windows.any { hasWebContent(it.tree) })
             // Redact the tree BEFORE anything downstream: the snapshot stores the REDACTED tree so paged
             // output and pseudonym mappings stay consistent. Fail-closed errors propagate as a tool error.
             val processed = privacyToolGate.tree(rawResult)
-            val result = processed.result
+            requireCurrentPolicy(request.policySignature)
+            val result = NativeCardNodeMerger.merge(processed.result)
             val screenInfo = accessibilityServiceProvider.getScreenInfo()
-            // Every fresh capture becomes the diff baseline for the next one, whether or not this
-            // call asked for a diff; the rows are collected from the same redacted, merged tree the
-            // full output is rendered from, so a diff never shows anything the full state would not.
-            val currentRows = compactTreeFormatter.collectScreenStateRows(result, options)
-            val previousRows = screenStateDiffStore.replace(currentRows)
+            val id = UUID.randomUUID().toString()
+            val indexed =
+                IndexedSnapshot(
+                    id,
+                    version,
+                    screenInfo,
+                    packageName,
+                    accessibilityServiceProvider.getCurrentActivityName(),
+                    collectIndexedNodes(result, options),
+                    request.policySignature,
+                )
+            indexStore.store(request.caller, indexed)
+            val currentRows =
+                compactTreeFormatter.collectScreenStateRows(
+                    result,
+                    options,
+                    indexed.byNodeId,
+                    request.policySignature,
+                )
+            val previousRows =
+                if (diff && request.baseline.isNotBlank()) {
+                    screenStateDiffStore
+                        .getForCaller(request.caller, request.baseline)
+                        ?.takeIf { it.policySignature == request.policySignature }
+                } else {
+                    null
+                }
+            screenStateDiffStore.storeForCaller(request.caller, id, currentRows)
             val diffText = if (diff) buildDiffText(previousRows, currentRows, screenInfo, options) else null
             val totalKept = compactTreeFormatter.countKeptNodes(result, options)
-            val totalPages = ceilDiv(totalKept, CompactTreeFormatter.PAGE_SIZE)
-            val compactOutput = diffText ?: buildFreshPageText(result, screenInfo, totalKept, totalPages, options)
-            if (diffText != null) {
-                // The diff response has no pages: a cursor issued by an earlier capture no longer
-                // describes what the client last saw.
-                screenStateSnapshotCache.clear()
-            }
-            Log.d(
-                TAG,
-                "get_screen_state: includeScreenshot=$includeScreenshot annotate=$annotate " +
-                    "crop=${cropRegion?.let { "(${it.left},${it.top})-(${it.right},${it.bottom})" } ?: "none"} " +
-                    "includeOffscreen=${options.includeOffscreen} includeHierarchy=${options.includeHierarchy} " +
-                    "interactiveOnly=${options.interactiveOnly} " +
-                    "diff=${diffText != null} settle=$settle pages=$totalPages",
-            )
-            return if (includeScreenshot) {
-                buildScreenshotResult(result, screenInfo, compactOutput, processed.flaggedBounds, annotate, cropRegion)
-            } else {
-                McpToolUtils.untrustedTextResult(compactOutput)
+            val snapshot =
+                ScreenStateSnapshot(
+                    id,
+                    result,
+                    screenInfo,
+                    totalKept,
+                    ceilDiv(totalKept, CompactTreeFormatter.PAGE_SIZE),
+                    options,
+                    indexed.byNodeId,
+                    request.policySignature,
+                )
+            val compactOutput = "snap:$id\n" + (diffText ?: buildFreshPageText(snapshot, request.caller))
+            return ScreenRead(snapshot, compactOutput, processed.flaggedBounds, version)
+        }
+
+        private suspend fun captureFrame(): Bitmap = screenCaptureProvider.captureRawBitmap().getOrThrow()
+
+        private suspend fun ensureCompatibleFrame(
+            start: Long,
+            capture: ScreenRead,
+            request: SnapshotRequest,
+        ) {
+            requireCurrentPolicy(request.policySignature)
+            if (capture.version != accessibilityServiceProvider.uiStructureVersion() ||
+                (request.policySignature != SCREEN_POLICY_OFF && start != accessibilityServiceProvider.lastUiChangeMs())
+            ) {
+                throw McpToolException.ActionFailed("Screen changed during capture; please retry")
             }
         }
+
+        private suspend fun requireCurrentPolicy(expected: String) {
+            if (privacyToolGate.policySignature() != expected) {
+                throw McpToolException.ActionFailed("Privacy mode changed during capture; please retry")
+            }
+        }
+
+        private fun hasWebContent(node: AccessibilityNodeData): Boolean =
+            node.webRole != null || node.className == "android.webkit.WebView" || node.children.any(::hasWebContent)
+
+        private fun collectIndexedNodes(
+            result: MultiWindowResult,
+            options: ScreenStateFormatOptions,
+        ): Map<Int, IndexedNode> =
+            buildMap {
+                val slots = HashMap<String, Int>()
+                val ambiguous = HashSet<String>()
+                var position = 0
+
+                fun collect(
+                    windowId: Int,
+                    node: AccessibilityNodeData,
+                ) {
+                    if (compactTreeFormatter.isListed(node, options)) {
+                        position++
+                        if (node.id !in ambiguous) {
+                            val previous = slots.putIfAbsent(node.id, position)
+                            if (previous == null) {
+                                put(position, IndexedNode(node.id, windowId, node.bounds))
+                            } else {
+                                ambiguous.add(node.id)
+                                remove(previous)
+                            }
+                        }
+                    }
+                    for (child in node.children) collect(windowId, child)
+                }
+                for (window in result.windows) collect(window.windowId, window.tree)
+            }
 
         /**
          * The diff rendering of this capture against [previousRows], or null when the full state must
@@ -281,36 +431,33 @@ class GetScreenStateHandler
         }
 
         private fun buildFreshPageText(
-            result: MultiWindowResult,
-            screenInfo: ScreenInfo,
-            totalKept: Int,
-            totalPages: Int,
-            options: ScreenStateFormatOptions,
+            snapshot: ScreenStateSnapshot,
+            caller: String,
         ): String =
-            if (totalPages <= 1) {
-                screenStateSnapshotCache.clear()
-                compactTreeFormatter.formatMultiWindow(result, screenInfo, options)
+            if (snapshot.totalPages <= 1) {
+                compactTreeFormatter.formatMultiWindow(
+                    snapshot.result,
+                    snapshot.screenInfo,
+                    snapshot.options,
+                    snapshot.indices,
+                )
             } else {
-                val snapshot =
-                    ScreenStateSnapshot(
-                        System.currentTimeMillis().toString(CURSOR_RADIX),
-                        result,
-                        screenInfo,
-                        totalKept,
-                        totalPages,
-                        options,
-                    )
-                screenStateSnapshotCache.store(snapshot)
+                screenStateSnapshotCache.storeForCaller(caller, snapshot.id, snapshot)
                 compactTreeFormatter.formatMultiWindowPage(snapshot, 1)
             }
 
         private fun buildPagedText(
             cursorElement: JsonElement?,
             includeScreenshot: Boolean,
+            caller: String,
+            policySignature: String,
         ): String {
             // Non-primitive (object/array) ⇒ contentOrNull is null ⇒ parsed is null ⇒ invalid-cursor guidance.
             val parsed = (cursorElement as? JsonPrimitive)?.contentOrNull?.let { parseCursor(it) }
-            val snapshot = parsed?.let { screenStateSnapshotCache.get(it.first) }
+            val snapshot =
+                parsed
+                    ?.let { screenStateSnapshotCache.getForCaller(caller, it.first) }
+                    ?.takeIf { it.policySignature == policySignature }
             val body =
                 when {
                     parsed == null -> {
@@ -326,7 +473,7 @@ class GetScreenStateHandler
                     }
 
                     else -> {
-                        compactTreeFormatter.formatMultiWindowPage(snapshot, parsed.second)
+                        "snap:${snapshot.id}\n" + compactTreeFormatter.formatMultiWindowPage(snapshot, parsed.second)
                     }
                 }
             // include_screenshot is ignored on ANY cursor call; when it was requested, append the
@@ -334,109 +481,84 @@ class GetScreenStateHandler
             return if (includeScreenshot) "$body\n$SCREENSHOT_ONLY_PAGE1_NOTE" else body
         }
 
-        /**
-         * Captures, masks Privacy Mode content, annotates (when [annotate]), and encodes the screenshot,
-         * returning a text+image result.
-         *
-         * NOTE: There is an inherent timing gap between tree parsing and screenshot capture.
-         * If the UI changes in between, bounding boxes may reference stale element positions.
-         * Atomic capture is not possible with the current Android accessibility APIs.
-         */
-        @Suppress("ThrowsCount", "LongMethod", "TooGenericExceptionCaught")
         private suspend fun buildScreenshotResult(
-            result: MultiWindowResult,
-            screenInfo: ScreenInfo,
-            compactOutput: String,
-            flaggedBounds: List<BoundsData>,
-            annotate: Boolean,
-            cropRegion: CropRegion?,
+            raw: Bitmap,
+            capture: ScreenRead,
+            options: ImageOptions,
+            request: SnapshotRequest,
         ): CallToolResult {
-            if (!screenCaptureProvider.isScreenCaptureAvailable()) {
-                throw McpToolException.PermissionDenied(
-                    "Screen capture not available. Please enable the accessibility " +
-                        "service in Android Settings.",
-                )
-            }
+            val snapshot = capture.snapshot
+            val screen = snapshot.screenInfo
+            val crop = options.crop?.let { clampCropToScreen(it, screen.width, screen.height) }
+            val intermediates = ArrayList<Bitmap>()
 
-            val bitmapResult =
-                screenCaptureProvider.captureScreenshotBitmap(
-                    maxWidth = SCREENSHOT_MAX_SIZE,
-                    maxHeight = SCREENSHOT_MAX_SIZE,
-                )
-            val resizedBitmap =
-                bitmapResult.getOrElse { exception ->
-                    Log.e(TAG, "Screenshot capture failed", exception)
-                    throw McpToolException.ActionFailed(
-                        "Screenshot capture failed",
-                    )
-                }
-
-            // Paint opaque boxes over flagged node bounds BEFORE annotation so PII never reaches the pixels.
-            val maskedBitmap =
-                screenshotRedactor.mask(resizedBitmap, flaggedBounds, screenInfo.width, screenInfo.height)
-            // Crop (and enlarge) AFTER masking: the mask is painted in full-screen coordinates,
-            // so flagged content stays covered inside the region view too.
-            var clampedCrop: CropRegion? = null
-            var cropBitmap: Bitmap? = null
-            if (cropRegion != null) {
-                clampedCrop = clampCropToScreen(cropRegion, screenInfo.width, screenInfo.height)
-                cropBitmap = cropAndEnlarge(maskedBitmap, clampedCrop, screenInfo.width, screenInfo.height)
+            fun own(bitmap: Bitmap): Bitmap {
+                if (bitmap !== raw && intermediates.none { it === bitmap }) intermediates.add(bitmap)
+                return bitmap
             }
-            val baseBitmap = cropBitmap ?: maskedBitmap
-            var annotatedBitmap: Bitmap? = null
             try {
-                // Annotate the (masked) screenshot with the bounding boxes of on-screen elements from ALL
-                // windows' trees, unless the caller asked for the plain (still masked) screenshot.
-                if (annotate) {
-                    annotatedBitmap =
-                        if (clampedCrop != null) {
-                            screenshotAnnotator.annotateRegion(
-                                baseBitmap,
-                                collectOnScreenElements(result.windows),
-                                clampedCrop.left,
-                                clampedCrop.top,
-                                clampedCrop.width,
-                                clampedCrop.height,
-                            )
-                        } else {
-                            screenshotAnnotator.annotate(
-                                baseBitmap,
-                                collectOnScreenElements(result.windows),
-                                screenInfo.width,
-                                screenInfo.height,
-                            )
-                        }
-                }
-
-                // Encode the screenshot to base64 JPEG
-                val screenshotData =
-                    screenshotEncoder.bitmapToScreenshotData(
-                        annotatedBitmap ?: baseBitmap,
-                        ScreenCaptureProvider.DEFAULT_QUALITY,
-                    )
-
-                val outputText =
-                    if (clampedCrop != null) {
-                        compactOutput + "\n" + cropNote(clampedCrop, screenInfo.width, screenInfo.height)
-                    } else {
-                        compactOutput
-                    }
-                return McpToolUtils.untrustedTextAndImageResult(
-                    outputText,
-                    screenshotData.data,
-                    "image/jpeg",
-                )
-            } catch (e: McpToolException) {
-                throw e
-            } catch (e: Exception) {
-                val failure = if (annotate) "Screenshot annotation failed" else "Screenshot encoding failed"
-                Log.e(TAG, failure, e)
-                throw McpToolException.ActionFailed(failure)
+                val masked = own(screenshotRedactor.mask(raw, capture.flaggedBounds, screen.width, screen.height))
+                val cropped = if (crop == null) masked else own(cropNative(masked, crop, screen))
+                val size = options.resolution.maxDimensionPx
+                val resized = own(screenshotEncoder.resizeBitmapProportional(cropped, size, size))
+                val finalFrame = if (options.annotate) own(annotateFrame(resized, snapshot, crop)) else resized
+                val encoded = screenshotEncoder.encodeBitmap(finalFrame, options.format.defaultQuality, options.format)
+                requireCurrentPolicy(request.policySignature)
+                val cropDescription = crop?.let { "\n" + cropNote(it, screen.width, screen.height) }.orEmpty()
+                val text = capture.text + cropDescription
+                return deliverScreenshot(text, encoded, snapshot.id, options, request)
             } finally {
-                annotatedBitmap?.recycle()
-                cropBitmap?.recycle()
-                if (maskedBitmap !== resizedBitmap) maskedBitmap.recycle()
-                resizedBitmap.recycle()
+                intermediates.asReversed().forEach(Bitmap::recycle)
+            }
+        }
+
+        private fun annotateFrame(
+            bitmap: Bitmap,
+            snapshot: ScreenStateSnapshot,
+            crop: CropRegion?,
+        ): Bitmap {
+            val elements = collectOnScreenElements(snapshot.result.windows)
+            return if (crop == null) {
+                val screen = snapshot.screenInfo
+                screenshotAnnotator.annotate(bitmap, elements, screen.width, screen.height, snapshot.indices)
+            } else {
+                screenshotAnnotator.annotateRegion(
+                    bitmap,
+                    elements,
+                    crop.left,
+                    crop.top,
+                    crop.width,
+                    crop.height,
+                    snapshot.indices,
+                )
+            }
+        }
+
+        private fun deliverScreenshot(
+            text: String,
+            bytes: ByteArray,
+            id: String,
+            options: ImageOptions,
+            request: SnapshotRequest,
+        ): CallToolResult {
+            val digest = MessageDigest.getInstance("SHA-256")
+            digest.update(options.copy(skipUnchanged = false).toString().encodeToByteArray())
+            val fingerprint = digest.digest(bytes).joinToString("") { "%02x".format(it) }
+            val previous =
+                if (options.skipUnchanged && request.baseline.isNotBlank()) {
+                    hashes.get(request.caller, request.baseline, request.policySignature)
+                } else {
+                    null
+                }
+            hashes.store(request.caller, id, fingerprint, request.policySignature)
+            return if (previous == fingerprint) {
+                McpToolUtils.untrustedTextResult("$text\nimage:unchanged from baseline")
+            } else {
+                McpToolUtils.untrustedTextAndImageResult(
+                    text,
+                    screenshotEncoder.encodeToBase64(bytes),
+                    options.format.mimeType,
+                )
             }
         }
 
@@ -462,37 +584,18 @@ class GetScreenStateHandler
             return clamped
         }
 
-        /**
-         * Cuts [region] (real device pixels) out of the already-downscaled [source] screenshot and
-         * enlarges it so its longer side reaches [SCREENSHOT_MAX_SIZE] — the size a full screenshot
-         * gets — so densely packed elements and their labels stay distinguishable. A region already
-         * at or above that size is returned unscaled. The caller owns the returned bitmap.
-         */
-        private fun cropAndEnlarge(
+        private fun cropNative(
             source: Bitmap,
             region: CropRegion,
-            screenWidth: Int,
-            screenHeight: Int,
+            screen: ScreenInfo,
         ): Bitmap {
-            val scaleX = source.width.toFloat() / screenWidth.toFloat()
-            val scaleY = source.height.toFloat() / screenHeight.toFloat()
+            val scaleX = source.width.toFloat() / screen.width.toFloat()
+            val scaleY = source.height.toFloat() / screen.height.toFloat()
             val bx = floor(region.left * scaleX).toInt().coerceIn(0, source.width - 1)
             val by = floor(region.top * scaleY).toInt().coerceIn(0, source.height - 1)
             val br = ceil(region.right * scaleX).toInt().coerceIn(bx + 1, source.width)
             val bb = ceil(region.bottom * scaleY).toInt().coerceIn(by + 1, source.height)
-            val cropped = Bitmap.createBitmap(source, bx, by, br - bx, bb - by)
-            val longest = max(cropped.width, cropped.height)
-            if (longest >= SCREENSHOT_MAX_SIZE) return cropped
-            val factor = SCREENSHOT_MAX_SIZE.toFloat() / longest.toFloat()
-            val enlarged =
-                Bitmap.createScaledBitmap(
-                    cropped,
-                    (cropped.width * factor).roundToInt().coerceAtLeast(1),
-                    (cropped.height * factor).roundToInt().coerceAtLeast(1),
-                    true,
-                )
-            if (enlarged !== cropped) cropped.recycle()
-            return enlarged
+            return Bitmap.createBitmap(source, bx, by, br - bx, bb - by)
         }
 
         /** The note appended to the text output when the screenshot shows a cropped region. */
@@ -587,7 +690,6 @@ class GetScreenStateHandler
         companion object {
             const val TOOL_NAME = "get_screen_state"
             internal const val SCREENSHOT_MAX_SIZE = 700
-            private const val TAG = "MCP:ScreenIntrospection"
             internal const val CURSOR_RADIX = 36
             internal const val PARAM_ANNOTATE = "annotate"
             internal const val PARAM_CROP_LEFT = "crop_left"
@@ -651,6 +753,12 @@ fun registerScreenIntrospectionTools(
     nodeImageCropper: NodeImageCropper,
     toolNamePrefix: String,
     perms: ToolPermissionsConfig,
+    indexStore: ScreenStateIndexStore = ScreenStateIndexStore(),
+    rootInput: RootInputInjector? = null,
+    hashes: ScreenshotFrameHashStore = ScreenshotFrameHashStore(),
+    imageDefaults: suspend () -> Pair<ScreenshotFormat, ScreenshotResolution> = {
+        ScreenshotFormat.WEBP to ScreenshotResolution.MEDIUM
+    },
 ) {
     if (perms.isToolEnabled(GetScreenStateHandler.TOOL_NAME)) {
         GetScreenStateHandler(
@@ -666,6 +774,10 @@ fun registerScreenIntrospectionTools(
             privacyToolGate,
             screenshotRedactor,
             screenStateDiffStore,
+            indexStore,
+            rootInput,
+            hashes,
+            imageDefaults,
         ).register(
             registrar,
             toolNamePrefix,
@@ -685,7 +797,11 @@ fun registerScreenIntrospectionTools(
                 webViewNodeMerger,
                 privacyToolGate,
             ),
-        ).register(registrar, toolNamePrefix)
+        ).register(
+            registrar,
+            toolNamePrefix,
+            SnapshotTargetResolver(indexStore, accessibilityServiceProvider, privacyToolGate),
+        )
     }
 }
 
@@ -697,6 +813,19 @@ fun registerScreenIntrospectionTools(
 private fun getScreenStateProperties(includeScreenshotParamEnabled: Boolean): JsonObject =
     buildJsonObject {
         if (includeScreenshotParamEnabled) {
+            putJsonObject("format") {
+                put("type", "string")
+                put("description", "Image format: webp or jpeg. Defaults to server settings.")
+            }
+            putJsonObject("resolution") {
+                put("type", "string")
+                put("description", "Image long edge: low (480 px), medium (700 px), high (1280 px).")
+            }
+            putJsonObject("skip_unchanged_screenshot") {
+                put("type", "boolean")
+                put("description", "With baseline_snap, omit an identical rendered screenshot.")
+                put("default", true)
+            }
             putJsonObject("include_screenshot") {
                 put("type", "boolean")
                 put(
@@ -743,6 +872,10 @@ private fun getScreenStateProperties(includeScreenshotParamEnabled: Boolean): Js
                 put("type", "integer")
                 put("description", "Crop region bottom edge (y, exclusive), in real device pixels. See crop_left.")
             }
+        }
+        putJsonObject("baseline_snap") {
+            put("type", "string")
+            put("description", "Explicit snapshot ID for a diff or unchanged-image comparison.")
         }
         putJsonObject("cursor") {
             put("type", "string")

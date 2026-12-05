@@ -43,7 +43,7 @@ class ActionExecutorImplTest {
     fun setUp() {
         mockCache = mockk<AccessibilityNodeCache>(relaxed = true)
         mockTreeParser = mockk<AccessibilityTreeParser>(relaxed = true)
-        executor = ActionExecutorImpl(mockCache, mockTreeParser)
+        executor = ActionExecutorImpl(mockCache, mockTreeParser, rootInput = null)
         mockService = mockk<McpAccessibilityService>(relaxed = true)
     }
 

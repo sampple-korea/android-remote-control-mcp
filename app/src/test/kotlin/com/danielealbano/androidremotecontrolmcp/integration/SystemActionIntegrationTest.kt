@@ -31,7 +31,11 @@ class SystemActionIntegrationTest {
             coEvery { deps.actionExecutor.pressHome() } returns Result.success(Unit)
 
             McpIntegrationTestHelper.withTestApplication(deps) { client, _ ->
-                val result = client.callTool(name = "android_press_home", arguments = emptyMap())
+                val result =
+                    client.callTool(
+                        name = "android_system_action",
+                        arguments = mapOf("action" to "home", "return_state" to "none"),
+                    )
                 assertNotEquals(true, result.isError)
                 assertTrue(result.content.isNotEmpty())
             }
@@ -45,7 +49,11 @@ class SystemActionIntegrationTest {
             coEvery { deps.actionExecutor.pressBack() } returns Result.success(Unit)
 
             McpIntegrationTestHelper.withTestApplication(deps) { client, _ ->
-                val result = client.callTool(name = "android_press_back", arguments = emptyMap())
+                val result =
+                    client.callTool(
+                        name = "android_system_action",
+                        arguments = mapOf("action" to "back", "return_state" to "none"),
+                    )
                 assertNotEquals(true, result.isError)
                 assertTrue(result.content.isNotEmpty())
                 val text = (result.content[0] as TextContent).text
@@ -61,7 +69,15 @@ class SystemActionIntegrationTest {
             coEvery { deps.actionExecutor.dismissKeyboard() } returns Result.success(true)
 
             McpIntegrationTestHelper.withTestApplication(deps) { client, _ ->
-                val result = client.callTool(name = "android_dismiss_keyboard", arguments = emptyMap())
+                val result =
+                    client.callTool(
+                        name = "android_system_action",
+                        arguments =
+                            mapOf(
+                                "action" to "dismiss_keyboard",
+                                "return_state" to "none",
+                            ),
+                    )
                 assertNotEquals(true, result.isError)
                 val text = (result.content[0] as TextContent).text
                 assertTrue(text.contains("Keyboard dismissed"))
@@ -76,7 +92,15 @@ class SystemActionIntegrationTest {
             coEvery { deps.actionExecutor.dismissKeyboard() } returns Result.success(false)
 
             McpIntegrationTestHelper.withTestApplication(deps) { client, _ ->
-                val result = client.callTool(name = "android_dismiss_keyboard", arguments = emptyMap())
+                val result =
+                    client.callTool(
+                        name = "android_system_action",
+                        arguments =
+                            mapOf(
+                                "action" to "dismiss_keyboard",
+                                "return_state" to "none",
+                            ),
+                    )
                 assertNotEquals(true, result.isError)
                 val text = (result.content[0] as TextContent).text
                 assertTrue(text.contains("No keyboard was open"))

@@ -13,7 +13,7 @@ import android.view.inputmethod.SurroundingText
 import com.danielealbano.androidremotecontrolmcp.data.model.PlaceholderFormat
 import com.danielealbano.androidremotecontrolmcp.data.model.PrivacyModeConfig
 import com.danielealbano.androidremotecontrolmcp.data.model.RedactionMode
-import com.danielealbano.androidremotecontrolmcp.data.model.ScreenshotData
+import com.danielealbano.androidremotecontrolmcp.data.model.ScreenshotFormat
 import com.danielealbano.androidremotecontrolmcp.mcp.tools.stripUntrustedWarning
 import com.danielealbano.androidremotecontrolmcp.privacy.PiiCategory
 import com.danielealbano.androidremotecontrolmcp.privacy.PiiDetection
@@ -26,7 +26,6 @@ import com.danielealbano.androidremotecontrolmcp.services.accessibility.ElementI
 import com.danielealbano.androidremotecontrolmcp.services.accessibility.ScreenInfo
 import com.danielealbano.androidremotecontrolmcp.services.accessibility.WindowData
 import com.danielealbano.androidremotecontrolmcp.services.notifications.NotificationData
-import com.danielealbano.androidremotecontrolmcp.services.screencapture.ScreenCaptureProvider
 import io.mockk.Runs
 import io.mockk.coEvery
 import io.mockk.every
@@ -322,8 +321,14 @@ class PrivacyModeIntegrationTest {
             McpIntegrationTestHelper.withTestApplication(deps) { client, _ ->
                 val result =
                     client.callTool(
-                        name = "android_click_node",
-                        arguments = mapOf("by" to "text", "value" to placeholder),
+                        name = "android_tap",
+                        arguments =
+                            mapOf(
+                                "type" to "normal",
+                                "return_state" to "none",
+                                "by" to "text",
+                                "value" to placeholder,
+                            ),
                     )
                 assertEquals(true, result.isError)
                 assertEquals("john@example.com", valueSlot.captured)
@@ -417,7 +422,7 @@ class PrivacyModeIntegrationTest {
 
             val resized = mockk<Bitmap>(relaxed = true)
             val masked = mockk<Bitmap>(relaxed = true)
-            coEvery { deps.screenCaptureProvider.captureScreenshotBitmap(any(), any()) } returns Result.success(resized)
+            coEvery { deps.screenCaptureProvider.captureRawBitmap() } returns Result.success(resized)
             every { resized.copy(Bitmap.Config.ARGB_8888, true) } returns masked
             every { masked.width } returns 1080
             every { masked.height } returns 2400
@@ -426,9 +431,10 @@ class PrivacyModeIntegrationTest {
             every { anyConstructed<Canvas>().drawRect(any<RectF>(), any()) } just Runs
 
             val annotated = mockk<Bitmap>(relaxed = true)
-            every { deps.screenshotAnnotator.annotate(masked, any(), any(), any()) } returns annotated
-            every { deps.screenshotEncoder.bitmapToScreenshotData(any(), any()) } returns
-                ScreenshotData(data = "dGVzdA==", width = 700, height = 500)
+            every { deps.screenshotAnnotator.annotate(masked, any(), any(), any(), any()) } returns annotated
+            every { deps.screenshotEncoder.resizeBitmapProportional(masked, 700, 700) } returns masked
+            every { deps.screenshotEncoder.encodeBitmap(any(), any(), any()) } returns "test".encodeToByteArray()
+            every { deps.screenshotEncoder.encodeToBase64(any()) } returns "dGVzdA=="
 
             try {
                 McpIntegrationTestHelper.withTestApplication(deps) { client, _ ->
@@ -440,7 +446,7 @@ class PrivacyModeIntegrationTest {
                     assertNotEquals(true, result.isError)
                 }
                 // The masked copy (not the raw captured bitmap) must be the one annotated/encoded.
-                verify { deps.screenshotAnnotator.annotate(masked, any(), 1080, 2400) }
+                verify { deps.screenshotAnnotator.annotate(masked, any(), 1080, 2400, any()) }
             } finally {
                 unmockkConstructor(Canvas::class)
             }
@@ -456,7 +462,7 @@ class PrivacyModeIntegrationTest {
 
             val resized = mockk<Bitmap>(relaxed = true)
             val masked = mockk<Bitmap>(relaxed = true)
-            coEvery { deps.screenCaptureProvider.captureScreenshotBitmap(any(), any()) } returns Result.success(resized)
+            coEvery { deps.screenCaptureProvider.captureRawBitmap() } returns Result.success(resized)
             every { resized.copy(Bitmap.Config.ARGB_8888, true) } returns masked
             every { masked.width } returns 1080
             every { masked.height } returns 2400
@@ -464,8 +470,9 @@ class PrivacyModeIntegrationTest {
             mockkConstructor(Canvas::class)
             every { anyConstructed<Canvas>().drawRect(any<RectF>(), any()) } just Runs
 
-            every { deps.screenshotEncoder.bitmapToScreenshotData(any(), any()) } returns
-                ScreenshotData(data = "dGVzdA==", width = 700, height = 500)
+            every { deps.screenshotEncoder.resizeBitmapProportional(masked, 700, 700) } returns masked
+            every { deps.screenshotEncoder.encodeBitmap(any(), any(), any()) } returns "test".encodeToByteArray()
+            every { deps.screenshotEncoder.encodeToBase64(any()) } returns "dGVzdA=="
 
             try {
                 McpIntegrationTestHelper.withTestApplication(deps) { client, _ ->
@@ -478,10 +485,14 @@ class PrivacyModeIntegrationTest {
                 }
                 // The masked copy (not the raw captured bitmap) must be the one encoded, without annotation.
                 verify(exactly = 1) {
-                    deps.screenshotEncoder.bitmapToScreenshotData(masked, ScreenCaptureProvider.DEFAULT_QUALITY)
+                    deps.screenshotEncoder.encodeBitmap(
+                        masked,
+                        ScreenshotFormat.WEBP.defaultQuality,
+                        ScreenshotFormat.WEBP,
+                    )
                 }
-                verify(exactly = 0) { deps.screenshotEncoder.bitmapToScreenshotData(resized, any()) }
-                verify(exactly = 0) { deps.screenshotAnnotator.annotate(any(), any(), any(), any()) }
+                verify(exactly = 0) { deps.screenshotEncoder.encodeBitmap(resized, any(), any()) }
+                verify(exactly = 0) { deps.screenshotAnnotator.annotate(any(), any(), any(), any(), any()) }
                 verify(exactly = 1) { masked.recycle() }
                 verify(exactly = 1) { resized.recycle() }
             } finally {

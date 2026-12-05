@@ -66,8 +66,8 @@ class ErrorHandlingIntegrationTest {
             McpIntegrationTestHelper.withTestApplication(deps) { client, _ ->
                 val result =
                     client.callTool(
-                        name = "android_press_back",
-                        arguments = emptyMap(),
+                        name = "android_system_action",
+                        arguments = mapOf("action" to "back", "return_state" to "none"),
                     )
                 assertEquals(true, result.isError)
                 val text = (result.content[0] as TextContent).text
@@ -90,8 +90,8 @@ class ErrorHandlingIntegrationTest {
             McpIntegrationTestHelper.withTestApplication(deps) { client, _ ->
                 val result =
                     client.callTool(
-                        name = "android_click_node",
-                        arguments = mapOf("node_id" to "nonexistent"),
+                        name = "android_tap",
+                        arguments = mapOf("type" to "normal", "return_state" to "none", "node_id" to "nonexistent"),
                     )
                 assertEquals(true, result.isError)
                 val text = (result.content[0] as TextContent).text
@@ -114,8 +114,8 @@ class ErrorHandlingIntegrationTest {
             McpIntegrationTestHelper.withTestApplication(deps) { client, _ ->
                 val result =
                     client.callTool(
-                        name = "android_click_node",
-                        arguments = mapOf("node_id" to "node_root"),
+                        name = "android_tap",
+                        arguments = mapOf("type" to "normal", "return_state" to "none", "node_id" to "node_root"),
                     )
                 assertEquals(true, result.isError)
                 val text = (result.content[0] as TextContent).text
@@ -150,8 +150,8 @@ class ErrorHandlingIntegrationTest {
             McpIntegrationTestHelper.withTestApplication(deps) { client, _ ->
                 val result =
                     client.callTool(
-                        name = "android_press_back",
-                        arguments = emptyMap(),
+                        name = "android_system_action",
+                        arguments = mapOf("action" to "back", "return_state" to "none"),
                     )
                 assertEquals(true, result.isError)
                 val text = (result.content[0] as TextContent).text
@@ -179,9 +179,10 @@ class ErrorHandlingIntegrationTest {
                 McpIntegrationTestHelper.withTestApplication(deps) { client, _ ->
                     val result =
                         client.callTool(
-                            name = "android_wait_for_node",
+                            name = "android_wait",
                             arguments =
                                 mapOf(
+                                    "condition" to "node_appears",
                                     "by" to "text",
                                     "value" to "nonexistent_element_xyz",
                                     "timeout" to 1000,
@@ -240,8 +241,8 @@ class ErrorHandlingIntegrationTest {
                 McpIntegrationTestHelper.withTestApplication(deps) { client, _ ->
                     val result =
                         client.callTool(
-                            name = "android_wait_for_idle",
-                            arguments = mapOf("timeout" to 1000),
+                            name = "android_wait",
+                            arguments = mapOf("condition" to "idle", "timeout" to 1000),
                         )
                     assertNotEquals(true, result.isError)
                     val text = (result.content[0] as TextContent).text

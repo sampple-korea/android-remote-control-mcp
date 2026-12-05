@@ -229,9 +229,10 @@ class UtilityIntegrationTest {
                 McpIntegrationTestHelper.withTestApplication(deps) { client, _ ->
                     val result =
                         client.callTool(
-                            name = "android_wait_for_node",
+                            name = "android_wait",
                             arguments =
                                 mapOf(
+                                    "condition" to "node_appears",
                                     "by" to "text",
                                     "value" to "Hello World",
                                     "timeout" to 5000,

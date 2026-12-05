@@ -85,8 +85,6 @@ class AccessibilityTreeParser
                     bottom = rect.bottom,
                 )
 
-            val nodeId = generateNodeId(node, bounds, depth, index, parentId)
-
             val className = node.className?.toString()
             val text = node.text?.toString()
             val contentDescription = node.contentDescription?.toString()
@@ -99,6 +97,15 @@ class AccessibilityTreeParser
             val isPassword = node.isPassword
             val hintText = node.hintText?.toString()?.takeIf { it.isNotEmpty() }
             val labeledByText = readLabeledByText(node)
+            val identity =
+                NodeIdentity(
+                    resourceId,
+                    className,
+                    contentDescription,
+                    labeledByText,
+                    text.takeUnless { editable || isPassword },
+                )
+            val nodeId = generateNodeId(identity, bounds, depth, index, parentId)
             val enabled = node.isEnabled
             val visible = isNodeVisible(node)
 
@@ -156,15 +163,8 @@ class AccessibilityTreeParser
             for (i in 0 until childCount) {
                 val childNode = node.getChild(i)
                 if (childNode != null) {
-                    // Refresh nodes that are likely virtual (Compose, WebView, custom
-                    // AccessibilityNodeProvider implementations). Virtual nodes can
-                    // return stale cached data after recomposition/DOM changes.
-                    // - No viewIdResourceName: virtual nodes typically lack resource IDs
-                    // - Compose extra data key: definitive marker for Compose virtual nodes
-                    // Nodes with a resource ID are real Views and don't need refresh.
-                    if (childNode.viewIdResourceName == null ||
-                        childNode.availableExtraData.contains(COMPOSE_SEMANTICS_ID_KEY)
-                    ) {
+                    // Compose virtual nodes can retain stale properties after recomposition.
+                    if (childNode.availableExtraData.contains(COMPOSE_SEMANTICS_ID_KEY)) {
                         childNode.refresh()
                     }
                     children.add(
@@ -265,19 +265,39 @@ class AccessibilityTreeParser
             index: Int,
             parentId: String,
         ): String {
-            val resourceId = node.viewIdResourceName ?: ""
-            val className = node.className?.toString() ?: ""
-            val contentDescription = node.contentDescription?.toString() ?: ""
-            val labeledByText = readLabeledByText(node) ?: ""
-            val text =
-                if (node.isEditable || node.isPassword) "" else node.text?.toString() ?: ""
+            val identity =
+                NodeIdentity(
+                    resourceId = node.viewIdResourceName,
+                    className = node.className?.toString(),
+                    description = node.contentDescription?.toString(),
+                    label = readLabeledByText(node),
+                    text = if (node.isEditable || node.isPassword) null else node.text?.toString(),
+                )
+            return generateNodeId(identity, bounds, depth, index, parentId)
+        }
+
+        private fun generateNodeId(
+            identity: NodeIdentity,
+            bounds: BoundsData,
+            depth: Int,
+            index: Int,
+            parentId: String,
+        ): String {
             val hashInput =
-                "$resourceId|$className|$contentDescription|$labeledByText|$text|" +
-                    "${bounds.left},${bounds.top}," +
+                "${identity.resourceId.orEmpty()}|${identity.className.orEmpty()}|${identity.description.orEmpty()}|" +
+                    "${identity.label.orEmpty()}|${identity.text.orEmpty()}|${bounds.left},${bounds.top}," +
                     "${bounds.right},${bounds.bottom}|$depth|$index|$parentId"
             val hash = hashInput.hashCode().toUInt().toString(HASH_RADIX)
             return "node_$hash"
         }
+
+        private data class NodeIdentity(
+            val resourceId: String?,
+            val className: String?,
+            val description: String?,
+            val label: String?,
+            val text: String?,
+        )
 
         companion object {
             private const val TAG = "MCP:TreeParser"

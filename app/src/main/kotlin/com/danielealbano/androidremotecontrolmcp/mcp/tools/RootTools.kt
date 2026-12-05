@@ -626,7 +626,6 @@ internal class TypeVirtualKeyboardHandler(
 fun registerRootTools(
     registrar: LoggedToolRegistrar,
     context: ShellToolContext,
-    appContext: Context,
     serverLogRepository: ServerLogRepository,
     toolNamePrefix: String,
     perms: ToolPermissionsConfig,
@@ -643,11 +642,5 @@ fun registerRootTools(
     }
     if (perms.isToolEnabled(RootToolNames.READ_LOGCAT)) {
         ReadLogcatHandler(runner).register(registrar, toolNamePrefix)
-    }
-    if (perms.isToolEnabled(RootToolNames.READ_ROOT_FILE)) {
-        ReadRootFileHandler(runner).register(registrar, toolNamePrefix)
-    }
-    if (perms.isToolEnabled(RootToolNames.TYPE_VIRTUAL_KEYBOARD)) {
-        TypeVirtualKeyboardHandler(appContext, runner).register(registrar, toolNamePrefix)
     }
 }

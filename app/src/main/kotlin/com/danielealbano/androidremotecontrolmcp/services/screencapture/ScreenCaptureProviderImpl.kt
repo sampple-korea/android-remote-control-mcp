@@ -7,6 +7,10 @@ import com.danielealbano.androidremotecontrolmcp.data.model.ScreenshotData
 import com.danielealbano.androidremotecontrolmcp.mcp.McpToolException
 import com.danielealbano.androidremotecontrolmcp.services.accessibility.AccessibilityServiceProvider
 import com.danielealbano.androidremotecontrolmcp.services.accessibility.McpAccessibilityService
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
 /**
@@ -57,7 +61,7 @@ class ScreenCaptureProviderImpl
             maxHeight: Int?,
         ): Result<ScreenshotData> {
             val bitmap =
-                when (val raw = captureRawBitmap()) {
+                when (val raw = captureRawFrame()) {
                     is RawCapture.Captured -> raw.bitmap
                     is RawCapture.Failed -> return Result.failure(raw.error)
                 }
@@ -85,7 +89,7 @@ class ScreenCaptureProviderImpl
             maxHeight: Int?,
         ): Result<Bitmap> {
             val bitmap =
-                when (val raw = captureRawBitmap()) {
+                when (val raw = captureRawFrame()) {
                     is RawCapture.Captured -> raw.bitmap
                     is RawCapture.Failed -> return Result.failure(raw.error)
                 }
@@ -112,21 +116,46 @@ class ScreenCaptureProviderImpl
          * path delivered nothing, so its error messages stay the ones callers see on failure.
          */
         @Suppress("ReturnCount")
-        private suspend fun captureRawBitmap(): RawCapture {
+        override suspend fun captureRawBitmap(): Result<Bitmap> =
+            when (val raw = captureRawFrame()) {
+                is RawCapture.Captured -> Result.success(raw.bitmap)
+                is RawCapture.Failed -> Result.failure(raw.error)
+            }
+
+        private suspend fun captureRawFrame(): RawCapture {
+            val indicatorService =
+                McpAccessibilityService.instance?.takeIf { it.isToolCallIndicatorActive() } ?: return captureFrame()
+            var indicatorHidden = false
+            try {
+                withContext(Dispatchers.Main.immediate) {
+                    indicatorHidden = indicatorService.temporarilyHideToolCallIndicator()
+                }
+                // Allow the hidden view to reach the compositor; this is best-effort, not a frame fence.
+                if (indicatorHidden) delay(INDICATOR_HIDE_FRAME_WAIT_MS)
+                return captureFrame()
+            } finally {
+                if (indicatorHidden) {
+                    withContext(NonCancellable + Dispatchers.Main.immediate) {
+                        indicatorService.restoreToolCallIndicator()
+                    }
+                }
+            }
+        }
+
+        private suspend fun captureFrame(): RawCapture {
             rootScreenCapture.captureBitmap()?.let { return RawCapture.Captured(it) }
 
             val validation = validateService()
-            if (validation is ServiceValidation.Invalid) {
-                return RawCapture.Failed(validation.error)
-            }
-            val service = (validation as ServiceValidation.Valid).service
+            return when (validation) {
+                is ServiceValidation.Invalid -> {
+                    RawCapture.Failed(validation.error)
+                }
 
-            val bitmap =
-                service.takeScreenshotBitmap()
-                    ?: return RawCapture.Failed(
-                        McpToolException.ActionFailed("Screenshot capture failed or timed out"),
-                    )
-            return RawCapture.Captured(bitmap)
+                is ServiceValidation.Valid -> {
+                    validation.service.takeScreenshotBitmap()?.let { RawCapture.Captured(it) }
+                        ?: RawCapture.Failed(McpToolException.ActionFailed("Screenshot capture failed or timed out"))
+                }
+            }
         }
 
         @Suppress("ReturnCount")
@@ -174,6 +203,7 @@ class ScreenCaptureProviderImpl
 
         companion object {
             private const val TAG = "MCP:ScreenCapture"
+            private const val INDICATOR_HIDE_FRAME_WAIT_MS = 34L
 
             /** Android 11 (API 30) — minimum for AccessibilityService.takeScreenshot(). */
             private const val API_LEVEL_R = 30

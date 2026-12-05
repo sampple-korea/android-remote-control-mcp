@@ -1,14 +1,17 @@
 package com.danielealbano.androidremotecontrolmcp.mcp.tools
 
+import android.os.SystemClock
 import android.util.Log
 import com.danielealbano.androidremotecontrolmcp.data.model.AppFilter
 import com.danielealbano.androidremotecontrolmcp.data.model.ToolPermissionsConfig
 import com.danielealbano.androidremotecontrolmcp.mcp.McpToolException
 import com.danielealbano.androidremotecontrolmcp.privacy.PrivacyToolGate
+import com.danielealbano.androidremotecontrolmcp.services.accessibility.AccessibilityServiceProvider
 import com.danielealbano.androidremotecontrolmcp.services.apps.AppManager
 import io.modelcontextprotocol.kotlin.sdk.server.Server
 import io.modelcontextprotocol.kotlin.sdk.types.CallToolResult
 import io.modelcontextprotocol.kotlin.sdk.types.ToolSchema
+import kotlinx.coroutines.delay
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -35,6 +38,7 @@ class OpenAppHandler
     @Inject
     constructor(
         private val appManager: AppManager,
+        private val service: AccessibilityServiceProvider? = null,
     ) {
         @Suppress("TooGenericExceptionCaught")
         suspend fun execute(arguments: JsonObject?): CallToolResult {
@@ -43,29 +47,61 @@ class OpenAppHandler
                 throw McpToolException.InvalidParams("Parameter 'package_id' must not be empty")
             }
 
+            val wait = McpToolUtils.optionalBoolean(arguments, "wait_until_ready", true)
+            val timeout = McpToolUtils.optionalLong(arguments, "timeout_ms", DEFAULT_READY_TIMEOUT_MS)
+            McpToolUtils.validatePositiveRange(timeout, "timeout_ms", MAX_READY_TIMEOUT_MS)
             Log.d(TAG, "Executing open_app for package: $packageId")
             val result = appManager.openApp(packageId)
             result.onFailure { e ->
                 throw McpToolException.ActionFailed("Failed to open application '$packageId': ${e.message}")
             }
-            return McpToolUtils.textResult("Application '$packageId' launched successfully.")
+            val ready = !wait || service == null || awaitPackage(service, packageId, timeout)
+            val status = if (ready) "" else " Target was not confirmed ready before timeout."
+            return McpToolUtils.textResult("Application '$packageId' launched successfully.$status")
+        }
+
+        private suspend fun awaitPackage(
+            service: AccessibilityServiceProvider,
+            packageId: String,
+            timeout: Long,
+        ): Boolean {
+            val start = SystemClock.elapsedRealtime()
+            var remaining = timeout
+            while (remaining > 0 && service.isReady()) {
+                if (service.getCurrentPackageName() == packageId) {
+                    return ScreenSettler(service).awaitIdle(remaining)
+                }
+                delay(minOf(READY_POLL_MS, remaining))
+                remaining = timeout - (SystemClock.elapsedRealtime() - start)
+            }
+            return false
         }
 
         fun register(
             registrar: LoggedToolRegistrar,
             toolNamePrefix: String,
         ) {
+            val responder = ActionStateResponder(registrar, toolNamePrefix)
             registrar.addTool(
                 toolName = TOOL_NAME,
                 name = "$toolNamePrefix$TOOL_NAME",
                 description =
                     "Opens (launches) an application by its package ID. " +
                         "The app must be installed and have a launchable activity. " +
-                        "Returns after the launch intent is sent.",
+                        "Waits for the target by default and returns its screen state.",
                 inputSchema =
                     ToolSchema(
                         properties =
                             buildJsonObject {
+                                addActionStateProperties("full")
+                                putJsonObject("wait_until_ready") {
+                                    put("type", "boolean")
+                                    put("default", true)
+                                }
+                                putJsonObject("timeout_ms") {
+                                    put("type", "integer")
+                                    put("default", DEFAULT_READY_TIMEOUT_MS)
+                                }
                                 putJsonObject("package_id") {
                                     put("type", "string")
                                     put("description", "The application package name (e.g., 'com.example.app')")
@@ -73,11 +109,14 @@ class OpenAppHandler
                             },
                         required = listOf("package_id"),
                     ),
-            ) { request -> execute(request.arguments) }
+            ) { request -> responder.execute(request.arguments, defaultMode = "full") { execute(request.arguments) } }
         }
 
         companion object {
             const val TOOL_NAME = "open_app"
+            private const val DEFAULT_READY_TIMEOUT_MS = 5_000L
+            private const val MAX_READY_TIMEOUT_MS = 30_000L
+            private const val READY_POLL_MS = 50L
             private const val TAG = "MCP:OpenAppHandler"
         }
     }
@@ -268,8 +307,11 @@ fun registerAppManagementTools(
     privacyToolGate: PrivacyToolGate,
     toolNamePrefix: String,
     perms: ToolPermissionsConfig,
+    service: AccessibilityServiceProvider? = null,
 ) {
-    if (perms.isToolEnabled(OpenAppHandler.TOOL_NAME)) OpenAppHandler(appManager).register(registrar, toolNamePrefix)
+    if (perms.isToolEnabled(OpenAppHandler.TOOL_NAME)) {
+        OpenAppHandler(appManager, service).register(registrar, toolNamePrefix)
+    }
     if (perms.isToolEnabled(ListAppsHandler.TOOL_NAME)) {
         ListAppsHandler(appManager, privacyToolGate).register(registrar, toolNamePrefix)
     }

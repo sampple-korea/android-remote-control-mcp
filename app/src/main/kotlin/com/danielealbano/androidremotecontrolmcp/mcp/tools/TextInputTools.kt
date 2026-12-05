@@ -4,6 +4,7 @@ package com.danielealbano.androidremotecontrolmcp.mcp.tools
 
 import android.os.Bundle
 import android.util.Log
+import android.view.KeyEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import com.danielealbano.androidremotecontrolmcp.data.model.ServerLogEntry
 import com.danielealbano.androidremotecontrolmcp.data.model.ToolPermissionsConfig
@@ -19,6 +20,7 @@ import com.danielealbano.androidremotecontrolmcp.services.accessibility.Accessib
 import com.danielealbano.androidremotecontrolmcp.services.accessibility.ActionExecutor
 import com.danielealbano.androidremotecontrolmcp.services.accessibility.ElementFinder
 import com.danielealbano.androidremotecontrolmcp.services.accessibility.WindowData
+import com.danielealbano.androidremotecontrolmcp.services.root.RootInputInjector
 import io.modelcontextprotocol.kotlin.sdk.server.Server
 import io.modelcontextprotocol.kotlin.sdk.types.CallToolResult
 import io.modelcontextprotocol.kotlin.sdk.types.ToolSchema
@@ -310,7 +312,7 @@ class EditTextTool
     ) {
         suspend fun execute(arguments: JsonObject?): CallToolResult =
             guardedTextEdit(TOOL_NAME, serverLogRepository) {
-                val mode = McpToolUtils.requireString(arguments, PARAM_MODE).lowercase()
+                val mode = McpToolUtils.optionalString(arguments, PARAM_MODE, MODE_SET).lowercase()
                 if (mode !in MODES) {
                     throw McpToolException.InvalidParams(
                         "Parameter '$PARAM_MODE' must be one of: ${MODES.joinToString(", ")}, got: '$mode'",
@@ -381,7 +383,6 @@ class EditTextTool
             }
 
             // Legacy pacing parameters: validated as before, but the text is set in one operation now.
-            extractTypingParams(arguments)
 
             val (nodeId, field, message) =
                 typeOperationMutex.withLock {
@@ -518,7 +519,11 @@ class EditTextTool
         fun register(
             registrar: LoggedToolRegistrar,
             toolNamePrefix: String,
+            snapshots: SnapshotTargetResolver? = null,
+            virtualKeyboard: (suspend (JsonObject?) -> CallToolResult)? = null,
+            submitKey: (suspend () -> CallToolResult)? = null,
         ) {
+            val responder = ActionStateResponder(registrar, toolNamePrefix)
             registrar.addTool(
                 toolName = TOOL_NAME,
                 name = "$toolNamePrefix$TOOL_NAME",
@@ -578,30 +583,85 @@ class EditTextTool
                                             "characters). Can be empty to just delete the found text.",
                                     )
                                 }
-                                putJsonObject("typing_speed") {
-                                    put("type", "integer")
-                                    put(
-                                        "description",
-                                        "Deprecated and ignored: the text is set in one operation, not typed. " +
-                                            "Still validated (default: $DEFAULT_TYPING_SPEED_MS, " +
-                                            "min: $MIN_TYPING_SPEED_MS, max: $MAX_TYPING_SPEED_MS)",
-                                    )
-                                }
-                                putJsonObject("typing_speed_variance") {
-                                    put("type", "integer")
-                                    put(
-                                        "description",
-                                        "Deprecated and ignored: the text is set in one operation, not typed. " +
-                                            "Still validated (>= 0, default: $DEFAULT_TYPING_VARIANCE_MS)",
-                                    )
+                                addSnapshotTargetProperties()
+                                addActionStateProperties()
+                                if (submitKey != null) putJsonObject("submit") { put("type", "boolean") }
+                                if (virtualKeyboard != null) {
+                                    putJsonObject("method") {
+                                        put("type", "string")
+                                        put("description", "accessibility (default), or vkbd for focused-field typing")
+                                    }
+                                    putJsonObject("justification") { put("type", "string") }
                                 }
                             },
-                        required = listOf(PARAM_MODE),
+                        required = emptyList(),
                     ),
-            ) { request -> execute(request.arguments) }
+            ) { request ->
+                responder.execute(request.arguments) {
+                    dispatchEdit(request.arguments, snapshots, virtualKeyboard, submitKey)
+                }
+            }
+        }
+
+        private suspend fun dispatchEdit(
+            args: JsonObject?,
+            snapshots: SnapshotTargetResolver?,
+            virtualKeyboard: (suspend (JsonObject?) -> CallToolResult)?,
+            submitKey: (suspend () -> CallToolResult)?,
+        ): CallToolResult {
+            val submit = McpToolUtils.optionalBoolean(args, "submit", false)
+            if (submit && submitKey == null) throw McpToolException.PermissionDenied("press_key is disabled")
+            val method = McpToolUtils.optionalString(args, "method", "accessibility")
+            val result =
+                when (method) {
+                    "accessibility" -> {
+                        execute(snapshots?.singular(args) ?: args)
+                    }
+
+                    "vkbd" -> {
+                        dispatchVirtualKeyboard(args, virtualKeyboard)
+                    }
+
+                    else -> {
+                        throw McpToolException.InvalidParams("method must be accessibility or vkbd")
+                    }
+                }
+            return if (submit && submitKey != null && result.isError != true) {
+                appendSubmitResult(result, submitKey)
+            } else {
+                result
+            }
+        }
+
+        private suspend fun dispatchVirtualKeyboard(
+            args: JsonObject?,
+            virtualKeyboard: (suspend (JsonObject?) -> CallToolResult)?,
+        ): CallToolResult {
+            val type = virtualKeyboard ?: throw McpToolException.PermissionDenied("Virtual keyboard is disabled")
+            val mode = McpToolUtils.optionalString(args, PARAM_MODE, MODE_APPEND)
+            if (mode != MODE_APPEND || args?.keys?.any { it in VKBD_TARGETS } == true) {
+                throw McpToolException.InvalidParams(
+                    "vkbd types only into the focused field; omit targets and mode",
+                )
+            }
+            return type(args)
+        }
+
+        private suspend fun appendSubmitResult(
+            result: CallToolResult,
+            submitKey: suspend () -> CallToolResult,
+        ): CallToolResult {
+            val appended =
+                try {
+                    submitKey().content
+                } catch (_: McpToolException) {
+                    McpToolUtils.textResult("Text edit succeeded; Enter could not be confirmed.").content
+                }
+            return result.copy(content = result.content + appended)
         }
 
         companion object {
+            private val VKBD_TARGETS = setOf("index", "node_id", "by", "value")
             private const val TAG = "MCP:EditTextTool"
             const val TOOL_NAME = "edit_text"
             internal const val PARAM_MODE = "mode"
@@ -629,6 +689,7 @@ class PressKeyTool
     @Inject
     constructor(
         private val accessibilityServiceProvider: AccessibilityServiceProvider,
+        private val rootInput: RootInputInjector? = null,
     ) {
         @Suppress("ThrowsCount")
         suspend fun execute(arguments: JsonObject?): CallToolResult {
@@ -641,6 +702,11 @@ class PressKeyTool
                 throw McpToolException.InvalidParams(
                     "Invalid key: '$key'. Allowed values: ${ALLOWED_KEYS.joinToString(", ")}",
                 )
+            }
+
+            val rootResult = rootInput?.key(rootKeyCode(upperKey))
+            if (rootResult != null) {
+                return McpToolUtils.handleActionResult(rootResult, "Key '$upperKey' pressed successfully")
             }
 
             when (upperKey) {
@@ -664,6 +730,14 @@ class PressKeyTool
             Log.d(TAG, "press_key: key=$upperKey succeeded")
             return McpToolUtils.textResult("Key '$upperKey' pressed successfully")
         }
+
+        private fun rootKeyCode(key: String): Int =
+            when (key) {
+                "ENTER" -> KeyEvent.KEYCODE_ENTER
+                "DEL" -> KeyEvent.KEYCODE_DEL
+                "TAB" -> KeyEvent.KEYCODE_TAB
+                else -> KeyEvent.KEYCODE_SPACE
+            }
 
         private fun pressEnter() {
             val focusedNode =
@@ -746,16 +820,19 @@ class PressKeyTool
             registrar: LoggedToolRegistrar,
             toolNamePrefix: String,
         ) {
+            val responder = ActionStateResponder(registrar, toolNamePrefix)
             registrar.addTool(
                 toolName = TOOL_NAME,
                 name = "$toolNamePrefix$TOOL_NAME",
                 description =
                     "Press a specific key (ENTER, DEL, TAB, SPACE). " +
-                        "For the back and home buttons use the press_back / press_home tools.",
+                        "For back or home, use system_action.",
                 inputSchema =
                     ToolSchema(
                         properties =
                             buildJsonObject {
+                                addActionStateProperties()
+                                putJsonObject("snap") { put("type", "string") }
                                 putJsonObject("key") {
                                     put("type", "string")
                                     put(
@@ -772,7 +849,7 @@ class PressKeyTool
                             },
                         required = listOf("key"),
                     ),
-            ) { request -> execute(request.arguments) }
+            ) { request -> responder.execute(request.arguments) { execute(request.arguments) } }
         }
 
         companion object {
@@ -798,8 +875,12 @@ fun registerTextInputTools(
     serverLogRepository: ServerLogRepository,
     toolNamePrefix: String,
     perms: ToolPermissionsConfig,
+    rootInput: RootInputInjector? = null,
+    snapshotTargets: SnapshotTargetResolver? = null,
+    virtualKeyboard: (suspend (JsonObject?) -> CallToolResult)? = null,
 ) {
     val targetResolver = NodeTargetResolver(elementFinder, privacyToolGate, substitutor)
+    val key = PressKeyTool(accessibilityServiceProvider, rootInput)
     if (perms.isToolEnabled(EditTextTool.TOOL_NAME)) {
         EditTextTool(
             treeParser,
@@ -810,10 +891,20 @@ fun registerTextInputTools(
             substitutor,
             targetResolver,
             serverLogRepository,
-        ).register(registrar, toolNamePrefix)
+        ).register(
+            registrar,
+            toolNamePrefix,
+            snapshotTargets,
+            virtualKeyboard.takeIf { perms.isParamEnabled(EditTextTool.TOOL_NAME, "vkbd") },
+            if (perms.isToolEnabled(PressKeyTool.TOOL_NAME)) {
+                { key.execute(buildJsonObject { put("key", "ENTER") }) }
+            } else {
+                null
+            },
+        )
     }
     if (perms.isToolEnabled(PressKeyTool.TOOL_NAME)) {
-        PressKeyTool(accessibilityServiceProvider).register(registrar, toolNamePrefix)
+        key.register(registrar, toolNamePrefix)
     }
 }
 

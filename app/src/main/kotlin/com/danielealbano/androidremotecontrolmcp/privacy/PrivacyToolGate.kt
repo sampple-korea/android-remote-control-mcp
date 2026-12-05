@@ -65,6 +65,8 @@ class PrivacyToolGate
             return pipeline.processTexts(listOf(TextItem(text, effective))).single()
         }
 
+        suspend fun policySignature(): String = pipeline.policySignature()
+
         suspend fun tree(result: MultiWindowResult): ProcessedTree = pipeline.processTree(result)
 
         /**

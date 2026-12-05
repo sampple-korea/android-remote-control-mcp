@@ -1,7 +1,7 @@
 package com.danielealbano.androidremotecontrolmcp.services.accessibility
 
 /**
- * Output options of `get_screen_state`. The defaults give the full output, unchanged.
+ * Output options of `get_screen_state`. The default is a flat listing of visible nodes.
  *
  * @property includeOffscreen When false, nodes that are not on screen (flag `off`) are not listed: no TSV row and no
  *   hierarchy line. Their on-screen descendants are still listed, nested under the nearest listed ancestor, the same
@@ -13,7 +13,7 @@ package com.danielealbano.androidremotecontrolmcp.services.accessibility
  *   listed ancestor). Applies to the node listing only, not to the screenshot annotation path.
  */
 data class ScreenStateFormatOptions(
-    val includeOffscreen: Boolean = true,
-    val includeHierarchy: Boolean = true,
+    val includeOffscreen: Boolean = false,
+    val includeHierarchy: Boolean = false,
     val interactiveOnly: Boolean = false,
 )

@@ -114,6 +114,7 @@ class NodeTargetResolver
         ): NodeResolution =
             when (target) {
                 is NodeTarget.ById -> {
+                    rejectAmbiguousId(windows, target.nodeId)
                     NodeResolution.Resolved(target.nodeId)
                 }
 
@@ -127,6 +128,23 @@ class NodeTargetResolver
                     }
                 }
             }
+
+        private fun rejectAmbiguousId(
+            windows: List<WindowData>,
+            nodeId: String,
+        ) {
+            var matches = 0
+
+            fun visit(node: AccessibilityNodeData) {
+                if (node.id == nodeId && ++matches > 1) {
+                    throw McpToolException.NodeNotFound(
+                        "Ambiguous node ID; refresh the screen and select a unique target",
+                    )
+                }
+                node.children.forEach(::visit)
+            }
+            windows.forEach { visit(it.tree) }
+        }
 
         /** The parsed node [nodeId] of [windows], or null when they do not hold it. */
         fun nodeOf(

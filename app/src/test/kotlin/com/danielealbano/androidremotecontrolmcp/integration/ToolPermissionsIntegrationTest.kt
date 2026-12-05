@@ -75,8 +75,8 @@ class ToolPermissionsIntegrationTest {
                     "Disabled tool 'tap' should not be in tool list",
                 )
                 assertTrue(
-                    toolNames.contains("android_long_press"),
-                    "Enabled tool 'long_press' should be in tool list",
+                    toolNames.contains("android_gesture"),
+                    "Enabled tool 'gesture' should be in tool list",
                 )
             }
         }
@@ -201,7 +201,7 @@ class ToolPermissionsIntegrationTest {
 
                 // Verify screenshot capture was never called
                 coVerify(exactly = 0) {
-                    deps.screenCaptureProvider.captureScreenshotBitmap(any(), any())
+                    deps.screenCaptureProvider.captureRawBitmap()
                 }
             }
         }

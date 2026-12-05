@@ -36,5 +36,8 @@ interface ScreenCaptureProvider {
         maxHeight: Int? = null,
     ): Result<Bitmap>
 
+    /** Returns the native-resolution frame. The caller owns the bitmap. */
+    suspend fun captureRawBitmap(): Result<Bitmap> = captureScreenshotBitmap()
+
     fun isScreenCaptureAvailable(): Boolean
 }

@@ -24,6 +24,10 @@ class AccessibilityServiceProviderImpl
 
         override fun getCurrentActivityName(): String? = McpAccessibilityService.instance?.getCurrentActivityName()
 
+        override fun lastUiChangeMs(): Long = McpAccessibilityService.instance?.lastUiEventElapsedMs ?: 0L
+
+        override fun uiStructureVersion(): Long = McpAccessibilityService.instance?.uiStructureVersion ?: 0L
+
         override fun getScreenInfo(): ScreenInfo =
             McpAccessibilityService.instance?.getScreenInfo()
                 ?: throw McpToolException.PermissionDenied("Accessibility service not available")

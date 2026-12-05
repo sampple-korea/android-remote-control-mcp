@@ -83,10 +83,11 @@ class ScreenshotAnnotator
             elements: List<AccessibilityNodeData>,
             screenWidth: Int,
             screenHeight: Int,
+            indices: Map<String, Int> = emptyMap(),
         ): Bitmap {
             require(screenWidth > 0) { "screenWidth must be positive, was $screenWidth" }
             require(screenHeight > 0) { "screenHeight must be positive, was $screenHeight" }
-            return annotateView(bitmap, elements, 0, 0, screenWidth, screenHeight)
+            return annotateView(bitmap, elements, 0, 0, screenWidth, screenHeight, indices)
         }
 
         /**
@@ -110,9 +111,10 @@ class ScreenshotAnnotator
             viewTop: Int,
             viewWidth: Int,
             viewHeight: Int,
+            indices: Map<String, Int> = emptyMap(),
         ): Bitmap {
             require(viewLeft >= 0 && viewTop >= 0) { "view origin must not be negative, was ($viewLeft, $viewTop)" }
-            return annotateView(bitmap, elements, viewLeft, viewTop, viewWidth, viewHeight)
+            return annotateView(bitmap, elements, viewLeft, viewTop, viewWidth, viewHeight, indices)
         }
 
         @Suppress("LongParameterList", "LongMethod", "TooGenericExceptionCaught")
@@ -123,6 +125,7 @@ class ScreenshotAnnotator
             viewTop: Int,
             viewWidth: Int,
             viewHeight: Int,
+            indices: Map<String, Int>,
         ): Bitmap {
             require(viewWidth > 0) { "viewWidth must be positive, was $viewWidth" }
             require(viewHeight > 0) { "viewHeight must be positive, was $viewHeight" }
@@ -165,6 +168,7 @@ class ScreenshotAnnotator
                     scaleX,
                     scaleY,
                     density,
+                    indices,
                 )
 
                 return copy
@@ -309,6 +313,7 @@ class ScreenshotAnnotator
             scaleX: Float,
             scaleY: Float,
             density: Float,
+            indices: Map<String, Int>,
         ) {
             if (elements.isEmpty()) return
             val coreWidth = BOX_CORE_WIDTH_DP * density
@@ -324,6 +329,8 @@ class ScreenshotAnnotator
                 }
 
             for (element in elements) {
+                val label = if (indices.isEmpty()) elementLabel(element) else indices[element.id]?.toString()
+                if (label == null && indices.isNotEmpty()) continue
                 val scaled =
                     computeScaledBounds(element, scaleX, scaleY, bitmapWidth, bitmapHeight, viewLeft, viewTop)
                         ?: continue
@@ -346,7 +353,7 @@ class ScreenshotAnnotator
                     canvas.drawRect(rect, boxPaint)
                 }
 
-                val label = elementLabel(element) ?: continue
+                if (label == null) continue
                 drawElementLabel(
                     canvas,
                     source,

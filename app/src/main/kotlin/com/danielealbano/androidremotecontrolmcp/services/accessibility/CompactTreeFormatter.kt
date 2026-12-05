@@ -48,19 +48,6 @@ class CompactTreeFormatter
         ): String {
             val sb = StringBuilder()
 
-            // Line 1: note
-            sb.appendLine(NOTE_LINE)
-
-            // Line 2: note about custom elements
-            sb.appendLine(NOTE_LINE_CUSTOM_ELEMENTS)
-
-            // Line 3: flags legend
-            sb.appendLine(NOTE_LINE_FLAGS_LEGEND)
-
-            // Line 4: offscreen hint
-            sb.appendLine(NOTE_LINE_OFFSCREEN_HINT)
-
-            // Line 5: app metadata
             sb.appendLine("app:$packageName activity:$activityName")
 
             // Line 6: screen info
@@ -80,7 +67,7 @@ class CompactTreeFormatter
                 visitors =
                     listOf(
                         { node, _ ->
-                            appendElementRow(sb, node)
+                            appendElementRow(sb, node, packageName)
                             listed.add(node)
                         },
                         { node, depth ->
@@ -117,20 +104,25 @@ class CompactTreeFormatter
         internal fun appendElementRow(
             sb: StringBuilder,
             node: AccessibilityNodeData,
+            packageName: String? = null,
+            index: Int? = null,
+            indexed: Boolean = false,
         ) {
             val id = node.id
             val className = simplifyClassName(node.className)
             // Merged WebView nodes carry content collapsed from many DOM nodes that exists ONLY in
             // this output (get_node_details reads the original, un-merged node cache). Truncating it
             // would lose text, so web nodes are never truncated.
-            val truncate = node.webRole == null
+            val truncate = node.webRole == null && node.text?.contains(NativeCardNodeMerger.LABEL_SEPARATOR) != true
             val text = sanitizeText(node.text, truncate)
             val desc = sanitizeText(node.contentDescription, truncate)
-            val resId = sanitizeResourceId(node.resourceId)
+            val resourceId = packageName?.let { node.resourceId?.removePrefix("$it:id/") } ?: node.resourceId
+            val resId = sanitizeResourceId(resourceId)
             val bounds =
                 "${node.bounds.left},${node.bounds.top}," +
                     "${node.bounds.right},${node.bounds.bottom}"
             val flags = buildFlags(node)
+            if (indexed) sb.append(index?.toString() ?: NULL_VALUE).append(SEP)
             sb.appendLine(
                 "$id$SEP$className$SEP$text$SEP$desc$SEP$resId$SEP$bounds$SEP$flags",
             )
@@ -148,6 +140,7 @@ class CompactTreeFormatter
             result: MultiWindowResult,
             screenInfo: ScreenInfo,
             options: ScreenStateFormatOptions = ScreenStateFormatOptions(),
+            indices: Map<String, Int> = emptyMap(),
         ): String {
             val sb = StringBuilder()
 
@@ -155,12 +148,6 @@ class CompactTreeFormatter
             if (result.degraded) {
                 sb.appendLine(DEGRADATION_NOTE)
             }
-
-            // Note lines
-            sb.appendLine(NOTE_LINE)
-            sb.appendLine(NOTE_LINE_CUSTOM_ELEMENTS)
-            sb.appendLine(NOTE_LINE_FLAGS_LEGEND)
-            sb.appendLine(offscreenNote(options))
 
             // Screen info (global)
             sb.appendLine(
@@ -171,11 +158,11 @@ class CompactTreeFormatter
             // Per-window sections
             for (windowData in result.windows) {
                 sb.appendLine(buildWindowHeader(windowData))
-                sb.appendLine(HEADER)
+                sb.appendLine(if (indices.isEmpty()) HEADER else INDEXED_HEADER)
                 val hierarchySb = StringBuilder()
                 val listed = mutableListOf<AccessibilityNodeData>()
                 val rowVisitor: (AccessibilityNodeData, Int) -> Unit = { node, _ ->
-                    appendElementRow(sb, node)
+                    appendElementRow(sb, node, windowData.packageName, indices[node.id], indexed = indices.isNotEmpty())
                     listed.add(node)
                 }
                 val hierarchyVisitor: (AccessibilityNodeData, Int) -> Unit = { node, depth ->
@@ -292,44 +279,18 @@ class CompactTreeFormatter
             return if (sanitized.isEmpty()) NULL_VALUE else sanitized
         }
 
-        /**
-         * Builds the comma-separated flags string for a node.
-         * The first flag is always `on` (onscreen) or `off` (offscreen).
-         * Subsequent flags are appended only when `true`.
-         * Order: on/off, clk, lclk, foc, scr, edt, ena, pwd
-         */
+        /** Visible and enabled are implicit; only exceptional states and capabilities carry flags. */
         internal fun buildFlags(node: AccessibilityNodeData): String =
-            buildString {
-                append(if (node.visible) FLAG_ONSCREEN else FLAG_OFFSCREEN)
-                if (node.clickable) {
-                    append(FLAG_SEPARATOR)
-                    append(FLAG_CLICKABLE)
-                }
-                if (node.longClickable) {
-                    append(FLAG_SEPARATOR)
-                    append(FLAG_LONG_CLICKABLE)
-                }
-                if (node.focusable) {
-                    append(FLAG_SEPARATOR)
-                    append(FLAG_FOCUSABLE)
-                }
-                if (node.scrollable) {
-                    append(FLAG_SEPARATOR)
-                    append(FLAG_SCROLLABLE)
-                }
-                if (node.editable) {
-                    append(FLAG_SEPARATOR)
-                    append(FLAG_EDITABLE)
-                }
-                if (node.enabled) {
-                    append(FLAG_SEPARATOR)
-                    append(FLAG_ENABLED)
-                }
-                if (node.isPassword) {
-                    append(FLAG_SEPARATOR)
-                    append(FLAG_PASSWORD)
-                }
-            }
+            buildList {
+                if (!node.visible) add(FLAG_OFFSCREEN)
+                if (node.clickable) add(FLAG_CLICKABLE)
+                if (node.longClickable) add(FLAG_LONG_CLICKABLE)
+                if (node.focusable) add(FLAG_FOCUSABLE)
+                if (node.scrollable) add(FLAG_SCROLLABLE)
+                if (node.editable) add(FLAG_EDITABLE)
+                if (!node.enabled) add(FLAG_DISABLED)
+                if (node.isPassword) add(FLAG_PASSWORD)
+            }.joinToString(FLAG_SEPARATOR).ifEmpty { NULL_VALUE }
 
         companion object {
             const val PAGE_SIZE = 200
@@ -361,6 +322,7 @@ class CompactTreeFormatter
             const val FLAG_SCROLLABLE = "scr"
             const val FLAG_EDITABLE = "edt"
             const val FLAG_ENABLED = "ena"
+            const val FLAG_DISABLED = "dis"
             const val FLAG_PASSWORD = "pwd"
             const val HIERARCHY_HEADER = "hierarchy:"
             const val ACTIONS_HEADER = "Nodes with actions:"
@@ -370,6 +332,7 @@ class CompactTreeFormatter
             const val HEADER =
                 "node_id${COLUMN_SEPARATOR}class${COLUMN_SEPARATOR}text${COLUMN_SEPARATOR}" +
                     "desc${COLUMN_SEPARATOR}res_id${COLUMN_SEPARATOR}bounds${COLUMN_SEPARATOR}flags"
+            const val INDEXED_HEADER = "idx$COLUMN_SEPARATOR$HEADER"
         }
     }
 
@@ -400,14 +363,6 @@ internal fun CompactTreeFormatter.isInteractive(node: AccessibilityNodeData): Bo
         node.editable ||
         node.scrollable ||
         node.actions.isNotEmpty()
-
-/** The offscreen note line matching [options]. */
-private fun offscreenNote(options: ScreenStateFormatOptions): String =
-    if (options.includeOffscreen) {
-        CompactTreeFormatter.NOTE_LINE_OFFSCREEN_HINT
-    } else {
-        CompactTreeFormatter.NOTE_LINE_OFFSCREEN_OMITTED
-    }
 
 /** Total number of listed nodes across all windows under [options] (equals the number of TSV rows emitted). */
 internal fun CompactTreeFormatter.countKeptNodes(
@@ -447,10 +402,6 @@ internal fun CompactTreeFormatter.formatMultiWindowPage(
 
     val sb = StringBuilder()
     if (result.degraded) sb.appendLine(CompactTreeFormatter.DEGRADATION_NOTE)
-    sb.appendLine(CompactTreeFormatter.NOTE_LINE)
-    sb.appendLine(CompactTreeFormatter.NOTE_LINE_CUSTOM_ELEMENTS)
-    sb.appendLine(CompactTreeFormatter.NOTE_LINE_FLAGS_LEGEND)
-    sb.appendLine(offscreenNote(options))
     sb.appendLine(
         "screen:${screenInfo.width}x${screenInfo.height} " +
             "density:${screenInfo.densityDpi} orientation:${screenInfo.orientation}",
@@ -468,7 +419,7 @@ internal fun CompactTreeFormatter.formatMultiWindowPage(
         val overlapEnd = minOf(endIndexExclusive, windowEnd)
         if (overlapStart < overlapEnd) {
             val pageNodes = kept.subList(overlapStart - windowGlobalStart, overlapEnd - windowGlobalStart)
-            appendWindowPageSection(this, sb, windowData, pageNodes, options)
+            appendWindowPageSection(this, sb, windowData, pageNodes, snapshot)
         }
         windowGlobalStart = windowEnd
     }
@@ -518,13 +469,16 @@ private fun appendWindowPageSection(
     sb: StringBuilder,
     windowData: WindowData,
     pageNodes: List<AccessibilityNodeData>,
-    options: ScreenStateFormatOptions,
+    snapshot: ScreenStateSnapshot,
 ) {
     sb.appendLine(formatter.buildWindowHeader(windowData))
-    sb.appendLine(CompactTreeFormatter.HEADER)
-    for (node in pageNodes) formatter.appendElementRow(sb, node)
+    val indices = snapshot.indices
+    sb.appendLine(if (indices.isEmpty()) CompactTreeFormatter.HEADER else CompactTreeFormatter.INDEXED_HEADER)
+    for (node in pageNodes) {
+        formatter.appendElementRow(sb, node, windowData.packageName, indices[node.id], indexed = indices.isNotEmpty())
+    }
     appendActionsSection(sb, pageNodes)
-    if (options.includeHierarchy) appendPageHierarchy(formatter, sb, windowData, pageNodes, options)
+    if (snapshot.options.includeHierarchy) appendPageHierarchy(formatter, sb, windowData, pageNodes, snapshot.options)
 }
 
 /** The `hierarchy:` block of a page: [pageNodes] plus their listed ancestors, by listed depth. */

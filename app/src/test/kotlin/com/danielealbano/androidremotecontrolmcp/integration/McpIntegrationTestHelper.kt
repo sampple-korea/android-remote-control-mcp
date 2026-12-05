@@ -14,6 +14,7 @@ import com.danielealbano.androidremotecontrolmcp.data.repository.SettingsReposit
 import com.danielealbano.androidremotecontrolmcp.mcp.ClientIpSource
 import com.danielealbano.androidremotecontrolmcp.mcp.IdempotencyStore
 import com.danielealbano.androidremotecontrolmcp.mcp.InFlightToolCalls
+import com.danielealbano.androidremotecontrolmcp.mcp.MCP_SERVER_INSTRUCTIONS
 import com.danielealbano.androidremotecontrolmcp.mcp.effectiveBaseUrl
 import com.danielealbano.androidremotecontrolmcp.mcp.installMcpBasePlugins
 import com.danielealbano.androidremotecontrolmcp.mcp.installMcpStatelessTransport
@@ -28,9 +29,12 @@ import com.danielealbano.androidremotecontrolmcp.mcp.oauth.OAuthHttpFetcher
 import com.danielealbano.androidremotecontrolmcp.mcp.oauth.OAuthRouteDeps
 import com.danielealbano.androidremotecontrolmcp.mcp.oauth.OAuthServerDeps
 import com.danielealbano.androidremotecontrolmcp.mcp.oauth.installOAuthRoutes
+import com.danielealbano.androidremotecontrolmcp.mcp.tools.ElevatedCommandRunner
 import com.danielealbano.androidremotecontrolmcp.mcp.tools.LoggedToolRegistrar
 import com.danielealbano.androidremotecontrolmcp.mcp.tools.McpToolUtils
 import com.danielealbano.androidremotecontrolmcp.mcp.tools.ShellToolContext
+import com.danielealbano.androidremotecontrolmcp.mcp.tools.SnapshotTargetResolver
+import com.danielealbano.androidremotecontrolmcp.mcp.tools.TypeVirtualKeyboardHandler
 import com.danielealbano.androidremotecontrolmcp.mcp.tools.registerAppManagementTools
 import com.danielealbano.androidremotecontrolmcp.mcp.tools.registerBatchActionTools
 import com.danielealbano.androidremotecontrolmcp.mcp.tools.registerCallTools
@@ -49,7 +53,6 @@ import com.danielealbano.androidremotecontrolmcp.mcp.tools.registerSharingTools
 import com.danielealbano.androidremotecontrolmcp.mcp.tools.registerShellTools
 import com.danielealbano.androidremotecontrolmcp.mcp.tools.registerSystemActionTools
 import com.danielealbano.androidremotecontrolmcp.mcp.tools.registerTextInputTools
-import com.danielealbano.androidremotecontrolmcp.mcp.tools.registerTouchActionTools
 import com.danielealbano.androidremotecontrolmcp.mcp.tools.registerUtilityTools
 import com.danielealbano.androidremotecontrolmcp.privacy.ContextExtractor
 import com.danielealbano.androidremotecontrolmcp.privacy.DeterministicEngine
@@ -81,6 +84,7 @@ import com.danielealbano.androidremotecontrolmcp.services.accessibility.ElementF
 import com.danielealbano.androidremotecontrolmcp.services.accessibility.ScreenInfo
 import com.danielealbano.androidremotecontrolmcp.services.accessibility.ScreenStateDiffStore
 import com.danielealbano.androidremotecontrolmcp.services.accessibility.ScreenStateDiffStoreImpl
+import com.danielealbano.androidremotecontrolmcp.services.accessibility.ScreenStateIndexStore
 import com.danielealbano.androidremotecontrolmcp.services.accessibility.ScreenStateSnapshotCache
 import com.danielealbano.androidremotecontrolmcp.services.accessibility.ScreenStateSnapshotCacheImpl
 import com.danielealbano.androidremotecontrolmcp.services.accessibility.TypeInputController
@@ -313,6 +317,8 @@ object McpIntegrationTestHelper {
     ) {
         val toolNamePrefix = McpToolUtils.buildToolNamePrefix(deviceSlug)
         val registrar = LoggedToolRegistrar(server, deps.serverLog, inFlightToolCalls = deps.inFlightToolCalls)
+        val indexStore = ScreenStateIndexStore()
+        val targets = SnapshotTargetResolver(indexStore, deps.accessibilityServiceProvider, deps.privacyToolGate)
         registerScreenIntrospectionTools(
             registrar,
             deps.treeParser,
@@ -331,6 +337,7 @@ object McpIntegrationTestHelper {
             deps.nodeImageCropper,
             toolNamePrefix,
             perms,
+            indexStore = indexStore,
         )
         registerSystemActionTools(
             registrar,
@@ -339,9 +346,8 @@ object McpIntegrationTestHelper {
             toolNamePrefix,
             perms,
         )
-        registerTouchActionTools(registrar, deps.actionExecutor, toolNamePrefix, perms)
         registerGestureTools(registrar, deps.actionExecutor, toolNamePrefix, perms)
-        registerInteractionToolBundle(registrar, deps, toolNamePrefix, perms)
+        registerInteractionToolBundle(registrar, deps, toolNamePrefix, perms, targets)
         registerNonAccessibilityTools(registrar, deps, toolNamePrefix, perms)
         // Last, as in McpToolRegistration: the batch tool dispatches through the registrar.
         registerBatchActionTools(registrar, toolNamePrefix, perms)
@@ -352,6 +358,7 @@ object McpIntegrationTestHelper {
         deps: MockDependencies,
         toolNamePrefix: String,
         perms: ToolPermissionsConfig,
+        targets: SnapshotTargetResolver,
     ) {
         registerNodeActionTools(
             registrar,
@@ -365,6 +372,7 @@ object McpIntegrationTestHelper {
             WebViewNodeMerger(),
             toolNamePrefix,
             perms,
+            snapshotTargets = targets,
         )
         registerTextInputTools(
             registrar,
@@ -378,6 +386,9 @@ object McpIntegrationTestHelper {
             deps.serverLog,
             toolNamePrefix,
             perms,
+            snapshotTargets = targets,
+            virtualKeyboard =
+                TypeVirtualKeyboardHandler(deps.context, ElevatedCommandRunner(deps.shellToolContext))::execute,
         )
         registerUtilityTools(
             registrar,
@@ -389,6 +400,7 @@ object McpIntegrationTestHelper {
             deps.placeholderSubstitutor,
             toolNamePrefix,
             perms,
+            targets = targets,
         )
     }
 
@@ -423,7 +435,7 @@ object McpIntegrationTestHelper {
             perms,
         )
         registerShellTools(registrar, deps.shellToolContext, toolNamePrefix, perms)
-        registerRootTools(registrar, deps.shellToolContext, deps.context, deps.serverLog, toolNamePrefix, perms)
+        registerRootTools(registrar, deps.shellToolContext, deps.serverLog, toolNamePrefix, perms)
         registerFileTransferTools(registrar, deps.shellToolContext, toolNamePrefix, perms)
         registerContactTools(
             registrar,
@@ -494,6 +506,7 @@ object McpIntegrationTestHelper {
                                 tools = ServerCapabilities.Tools(listChanged = false),
                             ),
                     ),
+                instructionsProvider = { MCP_SERVER_INSTRUCTIONS },
             )
         registerAllTools(server, deps, deviceSlug, perms)
         return server

@@ -29,6 +29,7 @@ import io.ktor.server.response.respondBytes
 import io.ktor.server.response.respondText
 import io.ktor.server.routing.get
 import io.ktor.server.routing.routing
+import io.netty.channel.ChannelOption
 import io.netty.handler.ssl.SslContext
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -201,6 +202,7 @@ class McpServer(
             factory = Netty,
             port = port,
             host = host,
+            configure = { configureBootstrap = { childOption(ChannelOption.TCP_NODELAY, true) } },
             module = { configureApplication(ClientIpSource.of(config)) },
         )
 
@@ -209,6 +211,7 @@ class McpServer(
         return embeddedServer(
             factory = Netty,
             configure = {
+                configureBootstrap = { childOption(ChannelOption.TCP_NODELAY, true) }
                 sslConnector(
                     keyStore = material.keyStore,
                     keyAlias = CertificateManager.KEY_ALIAS,
@@ -279,6 +282,7 @@ class McpServer(
         embeddedServer(
             factory = Netty,
             configure = {
+                configureBootstrap = { childOption(ChannelOption.TCP_NODELAY, true) }
                 connector {
                     host = LOOPBACK
                     this.port = port

@@ -3,9 +3,12 @@ package com.danielealbano.androidremotecontrolmcp.services.mcp
 import com.danielealbano.androidremotecontrolmcp.data.model.ToolPermissionsConfig
 import com.danielealbano.androidremotecontrolmcp.data.repository.ServerLogRepository
 import com.danielealbano.androidremotecontrolmcp.mcp.InFlightToolCalls
+import com.danielealbano.androidremotecontrolmcp.mcp.tools.ElevatedCommandRunner
 import com.danielealbano.androidremotecontrolmcp.mcp.tools.LoggedToolRegistrar
 import com.danielealbano.androidremotecontrolmcp.mcp.tools.ReferenceCountedToolCallIndicator
 import com.danielealbano.androidremotecontrolmcp.mcp.tools.ShellToolContext
+import com.danielealbano.androidremotecontrolmcp.mcp.tools.SnapshotTargetResolver
+import com.danielealbano.androidremotecontrolmcp.mcp.tools.TypeVirtualKeyboardHandler
 import com.danielealbano.androidremotecontrolmcp.mcp.tools.registerAppManagementTools
 import com.danielealbano.androidremotecontrolmcp.mcp.tools.registerBatchActionTools
 import com.danielealbano.androidremotecontrolmcp.mcp.tools.registerCallTools
@@ -24,9 +27,11 @@ import com.danielealbano.androidremotecontrolmcp.mcp.tools.registerSharingTools
 import com.danielealbano.androidremotecontrolmcp.mcp.tools.registerShellTools
 import com.danielealbano.androidremotecontrolmcp.mcp.tools.registerSystemActionTools
 import com.danielealbano.androidremotecontrolmcp.mcp.tools.registerTextInputTools
-import com.danielealbano.androidremotecontrolmcp.mcp.tools.registerTouchActionTools
 import com.danielealbano.androidremotecontrolmcp.mcp.tools.registerUtilityTools
 import com.danielealbano.androidremotecontrolmcp.services.accessibility.AccessibilityToolCallIndicator
+import com.danielealbano.androidremotecontrolmcp.services.accessibility.ScreenStateIndexStore
+import com.danielealbano.androidremotecontrolmcp.services.root.RootInputInjector
+import com.danielealbano.androidremotecontrolmcp.services.screencapture.ScreenshotFrameHashStore
 import io.modelcontextprotocol.kotlin.sdk.server.Server
 import javax.inject.Inject
 
@@ -47,6 +52,9 @@ class McpToolRegistration
         private val shell: ShellToolDeps,
         private val contacts: ContactsToolDeps,
         private val calls: CallsToolDeps,
+        private val rootInput: RootInputInjector? = null,
+        private val screenStateIndexStore: ScreenStateIndexStore = ScreenStateIndexStore(),
+        private val screenshotFrameHashStore: ScreenshotFrameHashStore = ScreenshotFrameHashStore(),
     ) {
         /** Registers every MCP tool on [server]; [currentBaseUrl] is the URL the sharing tools hand out. */
         fun registerAll(
@@ -66,22 +74,6 @@ class McpToolRegistration
                     toolCallIndicator,
                     inFlightToolCalls,
                 )
-            registerAccessibilityToolBundle(registrar, toolNamePrefix, perms)
-            val d = device
-            registerFileTools(registrar, d.storageLocationProvider, d.fileOperationProvider, toolNamePrefix, perms)
-            registerAppManagementTools(registrar, d.appManager, privacy.privacyToolGate, toolNamePrefix, perms)
-            registerCameraTools(registrar, d.cameraProvider, d.fileOperationProvider, toolNamePrefix, perms)
-            registerIntentTools(registrar, d.intentDispatcher, toolNamePrefix, perms)
-            registerNotificationTools(
-                registrar,
-                inbox.notificationProvider,
-                privacy.privacyToolGate,
-                privacy.placeholderSubstitutor,
-                toolNamePrefix,
-                perms,
-            )
-            registerLocationTools(registrar, d.locationProvider, privacy.privacyToolGate, toolNamePrefix, perms)
-            registerSharingBundle(registrar, toolNamePrefix, perms, fileSizeLimitMb, currentBaseUrl)
             val shellContext =
                 ShellToolContext(
                     shell.processManager,
@@ -89,6 +81,9 @@ class McpToolRegistration
                     shell.settingsRepository,
                     shell.scratchDirectory.path()?.absolutePath,
                 )
+            registerAccessibilityToolBundle(registrar, toolNamePrefix, perms, shellContext)
+            registerDeviceBundle(registrar, toolNamePrefix, perms)
+            registerSharingBundle(registrar, toolNamePrefix, perms, fileSizeLimitMb, currentBaseUrl)
             registerShellTools(
                 registrar,
                 shellContext,
@@ -98,7 +93,6 @@ class McpToolRegistration
             registerRootTools(
                 registrar,
                 shellContext,
-                shell.context,
                 serverLogRepository,
                 toolNamePrefix,
                 perms,
@@ -116,10 +110,39 @@ class McpToolRegistration
             registerBatchActionTools(registrar, toolNamePrefix, perms)
         }
 
+        private fun registerDeviceBundle(
+            registrar: LoggedToolRegistrar,
+            toolNamePrefix: String,
+            perms: ToolPermissionsConfig,
+        ) {
+            val d = device
+            registerFileTools(registrar, d.storageLocationProvider, d.fileOperationProvider, toolNamePrefix, perms)
+            registerAppManagementTools(
+                registrar,
+                d.appManager,
+                privacy.privacyToolGate,
+                toolNamePrefix,
+                perms,
+                accessibility.accessibilityServiceProvider,
+            )
+            registerCameraTools(registrar, d.cameraProvider, d.fileOperationProvider, toolNamePrefix, perms)
+            registerIntentTools(registrar, d.intentDispatcher, toolNamePrefix, perms)
+            registerNotificationTools(
+                registrar,
+                inbox.notificationProvider,
+                privacy.privacyToolGate,
+                privacy.placeholderSubstitutor,
+                toolNamePrefix,
+                perms,
+            )
+            registerLocationTools(registrar, d.locationProvider, privacy.privacyToolGate, toolNamePrefix, perms)
+        }
+
         private fun registerAccessibilityToolBundle(
             registrar: LoggedToolRegistrar,
             toolNamePrefix: String,
             perms: ToolPermissionsConfig,
+            shellContext: ShellToolContext,
         ) {
             val a = accessibility
             registerScreenTools(registrar, toolNamePrefix, perms)
@@ -130,7 +153,6 @@ class McpToolRegistration
                 toolNamePrefix,
                 perms,
             )
-            registerTouchActionTools(registrar, a.actionExecutor, toolNamePrefix, perms)
             registerGestureTools(registrar, a.actionExecutor, toolNamePrefix, perms)
             registerNodeActionTools(
                 registrar,
@@ -144,6 +166,7 @@ class McpToolRegistration
                 screen.webViewNodeMerger,
                 toolNamePrefix,
                 perms,
+                SnapshotTargetResolver(screenStateIndexStore, a.accessibilityServiceProvider, privacy.privacyToolGate),
             )
             registerTextInputTools(
                 registrar,
@@ -157,6 +180,9 @@ class McpToolRegistration
                 serverLogRepository,
                 toolNamePrefix,
                 perms,
+                rootInput,
+                SnapshotTargetResolver(screenStateIndexStore, a.accessibilityServiceProvider, privacy.privacyToolGate),
+                TypeVirtualKeyboardHandler(shell.context, ElevatedCommandRunner(shellContext))::execute,
             )
             registerUtilityTools(
                 registrar,
@@ -168,6 +194,7 @@ class McpToolRegistration
                 privacy.placeholderSubstitutor,
                 toolNamePrefix,
                 perms,
+                SnapshotTargetResolver(screenStateIndexStore, a.accessibilityServiceProvider, privacy.privacyToolGate),
             )
         }
 
@@ -194,6 +221,13 @@ class McpToolRegistration
                 screen.nodeImageCropper,
                 toolNamePrefix,
                 perms,
+                indexStore = screenStateIndexStore,
+                rootInput = rootInput,
+                hashes = screenshotFrameHashStore,
+                imageDefaults = {
+                    val config = shell.settingsRepository.getServerConfig()
+                    config.screenshotFormat to config.screenshotResolution
+                },
             )
         }
 

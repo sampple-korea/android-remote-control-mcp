@@ -50,6 +50,40 @@ class ListCamerasHandler
                                 put("has_flash", camera.hasFlash)
                                 put("supports_photo", camera.supportsPhoto)
                                 put("supports_video", camera.supportsVideo)
+                                put(
+                                    "photo_resolutions",
+                                    buildJsonArray {
+                                        if (camera.supportsPhoto) {
+                                            cameraProvider.listPhotoResolutions(camera.cameraId).forEach { res ->
+                                                add(
+                                                    buildJsonObject {
+                                                        put("width", res.width)
+                                                        put("height", res.height)
+                                                        put("megapixels", res.megapixels)
+                                                        put("aspect_ratio", res.aspectRatio)
+                                                    },
+                                                )
+                                            }
+                                        }
+                                    },
+                                )
+                                put(
+                                    "video_resolutions",
+                                    buildJsonArray {
+                                        if (camera.supportsVideo) {
+                                            cameraProvider.listVideoResolutions(camera.cameraId).forEach { res ->
+                                                add(
+                                                    buildJsonObject {
+                                                        put("width", res.width)
+                                                        put("height", res.height)
+                                                        put("aspect_ratio", res.aspectRatio)
+                                                        put("quality_label", res.qualityLabel)
+                                                    },
+                                                )
+                                            }
+                                        }
+                                    },
+                                )
                             },
                         )
                     }
@@ -628,12 +662,6 @@ fun registerCameraTools(
 ) {
     if (perms.isToolEnabled(ListCamerasHandler.TOOL_NAME)) {
         ListCamerasHandler(cameraProvider).register(registrar, toolNamePrefix)
-    }
-    if (perms.isToolEnabled(ListCameraPhotoResolutionsHandler.TOOL_NAME)) {
-        ListCameraPhotoResolutionsHandler(cameraProvider).register(registrar, toolNamePrefix)
-    }
-    if (perms.isToolEnabled(ListCameraVideoResolutionsHandler.TOOL_NAME)) {
-        ListCameraVideoResolutionsHandler(cameraProvider).register(registrar, toolNamePrefix)
     }
     if (perms.isToolEnabled(TakeCameraPhotoHandler.TOOL_NAME)) {
         TakeCameraPhotoHandler(cameraProvider, fileOperationProvider).register(registrar, toolNamePrefix)

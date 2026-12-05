@@ -17,6 +17,8 @@ import com.danielealbano.androidremotecontrolmcp.data.model.CloudflareTunnelMode
 import com.danielealbano.androidremotecontrolmcp.data.model.PlaceholderFormat
 import com.danielealbano.androidremotecontrolmcp.data.model.PrivacyModeConfig
 import com.danielealbano.androidremotecontrolmcp.data.model.RedactionMode
+import com.danielealbano.androidremotecontrolmcp.data.model.ScreenshotFormat
+import com.danielealbano.androidremotecontrolmcp.data.model.ScreenshotResolution
 import com.danielealbano.androidremotecontrolmcp.data.model.ServerConfig
 import com.danielealbano.androidremotecontrolmcp.data.model.ToolPermissionsConfig
 import com.danielealbano.androidremotecontrolmcp.data.model.TunnelProviderType
@@ -27,7 +29,6 @@ import kotlinx.coroutines.flow.map
 import java.net.URL
 import java.util.UUID
 import javax.inject.Inject
-import kotlin.random.Random
 
 // Preferences keys and shared constants for SettingsRepositoryImpl (file-private; referenced unqualified).
 private const val TAG = "MCP:SettingsRepo"
@@ -35,39 +36,49 @@ private const val MAX_LOC_ID_LEN = 200
 private const val JWT_SECRET_BYTES = 32
 private val CONTROL_CHAR_REGEX = Regex("[\\p{Cntrl}]")
 
+private inline fun <reified T : Enum<T>> preferenceEnum(
+    name: String?,
+    default: T,
+): T = enumValues<T>().firstOrNull { it.name == name } ?: default
+
 private fun sanitizeLocationId(locationId: String) = locationId.take(MAX_LOC_ID_LEN).replace(CONTROL_CHAR_REGEX, "")
 
-private val PORT_KEY = intPreferencesKey("port")
-private val BINDING_ADDRESS_KEY = stringPreferencesKey("binding_address")
+internal val PORT_KEY = intPreferencesKey("port")
+internal val BINDING_ADDRESS_KEY = stringPreferencesKey("binding_address")
 private val SPECIFIC_BIND_ADDRESS_KEY = stringPreferencesKey("specific_bind_address")
-private val TUNNEL_LOCAL_PORT_KEY = intPreferencesKey("tunnel_local_port")
-private val BEARER_TOKEN_KEY = stringPreferencesKey("bearer_token")
-private val BEARER_TOKEN_INITIALIZED_KEY = booleanPreferencesKey("bearer_token_initialized")
+internal val TUNNEL_LOCAL_PORT_KEY = intPreferencesKey("tunnel_local_port")
+internal val BEARER_TOKEN_KEY = stringPreferencesKey("bearer_token")
+internal val BEARER_TOKEN_INITIALIZED_KEY = booleanPreferencesKey("bearer_token_initialized")
 private val OAUTH_ENABLED_KEY = booleanPreferencesKey("oauth_enabled")
-private val BEARER_TOKEN_ENABLED_KEY = booleanPreferencesKey("bearer_token_enabled")
-private val BEARER_TOKEN_ENABLED_INITIALIZED_KEY =
+internal val BEARER_TOKEN_ENABLED_KEY = booleanPreferencesKey("bearer_token_enabled")
+internal val BEARER_TOKEN_ENABLED_INITIALIZED_KEY =
     booleanPreferencesKey("bearer_token_enabled_initialized")
 private val PUBLIC_URL_OVERRIDE_KEY = stringPreferencesKey("public_url_override")
 private val JWT_SIGNING_SECRET_KEY = stringPreferencesKey("jwt_signing_secret")
 private val AUTO_START_KEY = booleanPreferencesKey("auto_start_on_boot")
 private val HIDE_FROM_RECENTS_KEY = booleanPreferencesKey("hide_from_recents")
-private val TOOL_CALL_INDICATOR_ENABLED_KEY = booleanPreferencesKey("tool_call_indicator_enabled")
+internal val TOOL_CALL_INDICATOR_ENABLED_KEY = booleanPreferencesKey("tool_call_indicator_enabled")
 private val SERVER_RUNNING_KEY = booleanPreferencesKey("server_running")
-private val HTTPS_ENABLED_KEY = booleanPreferencesKey("https_enabled")
+internal val HTTPS_ENABLED_KEY = booleanPreferencesKey("https_enabled")
 private val CERTIFICATE_SOURCE_KEY = stringPreferencesKey("certificate_source")
 private val CERTIFICATE_HOSTNAME_KEY = stringPreferencesKey("certificate_hostname")
-private val TUNNEL_ENABLED_KEY = booleanPreferencesKey("tunnel_enabled")
-private val TUNNEL_PROVIDER_KEY = stringPreferencesKey("tunnel_provider")
-private val NGROK_AUTHTOKEN_KEY = stringPreferencesKey("ngrok_authtoken")
-private val NGROK_DOMAIN_KEY = stringPreferencesKey("ngrok_domain")
-private val CLOUDFLARE_TUNNEL_MODE_KEY = stringPreferencesKey("cloudflare_tunnel_mode")
-private val CLOUDFLARE_TUNNEL_TOKEN_KEY = stringPreferencesKey("cloudflare_tunnel_token")
-private val CLOUDFLARE_TUNNEL_EXTRA_ARGS_KEY = stringPreferencesKey("cloudflare_tunnel_extra_args")
-private val TUNNEL_PROVIDER_MIGRATED_KEY = booleanPreferencesKey("tunnel_provider_migrated")
+internal val TUNNEL_ENABLED_KEY = booleanPreferencesKey("tunnel_enabled")
+internal val TUNNEL_PROVIDER_KEY = stringPreferencesKey("tunnel_provider")
+internal val NGROK_AUTHTOKEN_KEY = stringPreferencesKey("ngrok_authtoken")
+internal val NGROK_DOMAIN_KEY = stringPreferencesKey("ngrok_domain")
+internal val CLOUDFLARE_TUNNEL_MODE_KEY = stringPreferencesKey("cloudflare_tunnel_mode")
+internal val CLOUDFLARE_TUNNEL_TOKEN_KEY = stringPreferencesKey("cloudflare_tunnel_token")
+internal val CLOUDFLARE_TUNNEL_EXTRA_ARGS_KEY = stringPreferencesKey("cloudflare_tunnel_extra_args")
+internal val TUNNEL_PROVIDER_MIGRATED_KEY = booleanPreferencesKey("tunnel_provider_migrated")
 private val FILE_SIZE_LIMIT_KEY = intPreferencesKey("file_size_limit_mb")
 private val DOWNLOAD_TIMEOUT_KEY = intPreferencesKey("download_timeout_seconds")
 private val DEVICE_SLUG_KEY = stringPreferencesKey("device_slug")
-private val TOOL_PERMISSIONS_KEY = stringPreferencesKey("tool_permissions")
+internal const val CURRENT_SETTINGS_SCHEMA_VERSION = 2
+internal val SETTINGS_SCHEMA_VERSION_KEY = intPreferencesKey("settings_schema_version")
+internal val SCREENSHOT_FORMAT_KEY = stringPreferencesKey("screenshot_format")
+internal val SCREENSHOT_RESOLUTION_KEY = stringPreferencesKey("screenshot_resolution")
+internal val ROOT_INPUT_ENABLED_KEY = booleanPreferencesKey("root_input_enabled")
+internal val TOOL_PERMISSIONS_KEY = stringPreferencesKey("tool_permissions")
 private val AUTHORIZED_LOCATIONS_KEY = stringPreferencesKey("authorized_storage_locations")
 private val BUILTIN_LOCATION_PERMISSIONS_KEY = stringPreferencesKey("builtin_location_permissions")
 private val EVENT_CHANNEL_CONFIG_KEY = stringPreferencesKey("event_channel_config")
@@ -100,41 +111,30 @@ private val HOSTNAME_PATTERN =
  * for any missing keys.
  */
 @Suppress("CyclomaticComplexMethod")
-private fun mapPreferencesToServerConfig(prefs: Preferences): ServerConfig {
-    val bindingAddressName = prefs[BINDING_ADDRESS_KEY] ?: BindingAddress.LOCALHOST.name
-    val certificateSourceName = prefs[CERTIFICATE_SOURCE_KEY] ?: CertificateSource.AUTO_GENERATED.name
-
-    val tunnelProviderName = prefs[TUNNEL_PROVIDER_KEY] ?: TunnelProviderType.CLOUDFLARE.name
-    val cloudflareTunnelModeName =
-        prefs[CLOUDFLARE_TUNNEL_MODE_KEY] ?: CloudflareTunnelMode.FREE.name
-
-    return ServerConfig(
+private fun mapPreferencesToServerConfig(prefs: Preferences): ServerConfig =
+    ServerConfig(
         port = prefs[PORT_KEY] ?: ServerConfig.DEFAULT_PORT,
         bindingAddress =
-            BindingAddress.entries.firstOrNull { it.name == bindingAddressName }
-                ?: BindingAddress.LOCALHOST,
+            preferenceEnum(prefs[BINDING_ADDRESS_KEY], BindingAddress.LOCALHOST),
         specificBindAddress = prefs[SPECIFIC_BIND_ADDRESS_KEY] ?: "",
         // Set once by ensureAuthModelMigrated; until then the server port, as for an existing install
         tunnelLocalPort = prefs[TUNNEL_LOCAL_PORT_KEY] ?: prefs[PORT_KEY] ?: ServerConfig.DEFAULT_PORT,
         bearerToken = prefs[BEARER_TOKEN_KEY] ?: "",
         autoStartOnBoot = prefs[AUTO_START_KEY] ?: false,
-        toolCallIndicatorEnabled = prefs[TOOL_CALL_INDICATOR_ENABLED_KEY] ?: true,
+        toolCallIndicatorEnabled = prefs[TOOL_CALL_INDICATOR_ENABLED_KEY] ?: false,
         httpsEnabled = prefs[HTTPS_ENABLED_KEY] ?: false,
         certificateSource =
-            CertificateSource.entries.firstOrNull { it.name == certificateSourceName }
-                ?: CertificateSource.AUTO_GENERATED,
+            preferenceEnum(prefs[CERTIFICATE_SOURCE_KEY], CertificateSource.AUTO_GENERATED),
         certificateHostname =
             prefs[CERTIFICATE_HOSTNAME_KEY]
                 ?: ServerConfig.DEFAULT_CERTIFICATE_HOSTNAME,
         tunnelEnabled = prefs[TUNNEL_ENABLED_KEY] ?: false,
         tunnelProvider =
-            TunnelProviderType.entries.firstOrNull { it.name == tunnelProviderName }
-                ?: TunnelProviderType.CLOUDFLARE,
+            preferenceEnum(prefs[TUNNEL_PROVIDER_KEY], TunnelProviderType.CLOUDFLARE),
         ngrokAuthtoken = prefs[NGROK_AUTHTOKEN_KEY] ?: "",
         ngrokDomain = prefs[NGROK_DOMAIN_KEY] ?: "",
         cloudflareTunnelMode =
-            CloudflareTunnelMode.entries.firstOrNull { it.name == cloudflareTunnelModeName }
-                ?: CloudflareTunnelMode.FREE,
+            preferenceEnum(prefs[CLOUDFLARE_TUNNEL_MODE_KEY], CloudflareTunnelMode.FREE),
         cloudflareTunnelToken = prefs[CLOUDFLARE_TUNNEL_TOKEN_KEY] ?: "",
         cloudflareTunnelExtraArgs = prefs[CLOUDFLARE_TUNNEL_EXTRA_ARGS_KEY] ?: "",
         arcTunnelBaseAddress = prefs[ARC_TUNNEL_BASE_ADDRESS_KEY] ?: ServerConfig.DEFAULT_ARC_TUNNEL_BASE_ADDRESS,
@@ -153,81 +153,23 @@ private fun mapPreferencesToServerConfig(prefs: Preferences): ServerConfig {
         oauthEnabled = prefs[OAUTH_ENABLED_KEY] ?: true,
         bearerTokenEnabled = prefs[BEARER_TOKEN_ENABLED_KEY] ?: true,
         publicUrlOverride = prefs[PUBLIC_URL_OVERRIDE_KEY] ?: "",
+        screenshotFormat =
+            ScreenshotFormat.entries.find { it.name == prefs[SCREENSHOT_FORMAT_KEY] }
+                ?: ScreenshotFormat.WEBP,
+        screenshotResolution =
+            ScreenshotResolution.entries.find { it.name == prefs[SCREENSHOT_RESOLUTION_KEY] }
+                ?: ScreenshotResolution.MEDIUM,
+        rootInputEnabled = prefs[ROOT_INPUT_ENABLED_KEY] ?: true,
         toolPermissionsConfig = ToolPermissionsConfig.fromJsonOrDefault(prefs[TOOL_PERMISSIONS_KEY]),
         privacyModeConfig = PrivacyModeConfig.fromJsonOrDefault(prefs[PRIVACY_MODE_CONFIG_KEY]),
         hideFromRecents = prefs[HIDE_FROM_RECENTS_KEY] ?: false,
         shellConfig = mapShellConfig(prefs),
     )
-}
 
 /**
  * Generates a random UUID string for use as a bearer token.
  */
-private fun generateTokenString(): String = UUID.randomUUID().toString()
-
-/**
- * One-time tunnel-provider migration: an install that ever wrote a tunnel setting without choosing a
- * provider was using the old default (Cloudflare) and keeps it; a fresh install (no tunnel key at all)
- * gets the default, Cloudflare.
- */
-private fun migrateTunnelProvider(prefs: MutablePreferences) {
-    if (prefs[TUNNEL_PROVIDER_MIGRATED_KEY] == true) return
-    if (tunnelSettingKeys().any { prefs.contains(it) } && prefs[TUNNEL_PROVIDER_KEY] == null) {
-        prefs[TUNNEL_PROVIDER_KEY] = TunnelProviderType.CLOUDFLARE.name
-    }
-    prefs[TUNNEL_PROVIDER_MIGRATED_KEY] = true
-}
-
-/** The tunnel settings other than the provider. */
-private fun tunnelSettingKeys(): List<Preferences.Key<*>> =
-    listOf(
-        TUNNEL_ENABLED_KEY,
-        NGROK_AUTHTOKEN_KEY,
-        NGROK_DOMAIN_KEY,
-        CLOUDFLARE_TUNNEL_MODE_KEY,
-        CLOUDFLARE_TUNNEL_TOKEN_KEY,
-        CLOUDFLARE_TUNNEL_EXTRA_ARGS_KEY,
-    )
-
-/**
- * Whether [prefs] were saved with HTTPS on and a Cloudflare/ngrok tunnel enabled on Localhost or Network: the tunnel
- * never ran, as it could not while the server served HTTPS. Read after [migrateTunnelProvider].
- */
-private fun httpsKeptTunnelOff(prefs: Preferences): Boolean =
-    prefs[HTTPS_ENABLED_KEY] == true &&
-        prefs[TUNNEL_ENABLED_KEY] == true &&
-        prefs[TUNNEL_PROVIDER_KEY] in setOf(TunnelProviderType.CLOUDFLARE.name, TunnelProviderType.NGROK.name) &&
-        prefs[BINDING_ADDRESS_KEY] != BindingAddress.SPECIFIC.name
-
-/**
- * Whether [prefs] were saved by an earlier run of the app: every first run since bearer tokens are generated marks
- * [BEARER_TOKEN_INITIALIZED_KEY], and a server port or tunnel setting is only saved by a user. MUST be read before
- * the first-run writes of [SettingsRepositoryImpl.ensureAuthModelMigrated].
- */
-private fun isExistingInstall(prefs: Preferences): Boolean =
-    prefs[BEARER_TOKEN_INITIALIZED_KEY] == true ||
-        prefs.contains(PORT_KEY) ||
-        prefs.contains(TUNNEL_PROVIDER_KEY) ||
-        tunnelSettingKeys().any { prefs.contains(it) }
-
-/**
- * One-time tunnel local port. An existing install keeps forwarding its Cloudflare/ngrok tunnel to the server port,
- * as it did so far (a Cloudflare named tunnel's dashboard points at it); a fresh install gets a random port, so that
- * a tunnel listener of its own never takes the server port. So does an existing install whose HTTPS kept its
- * tunnel off ([httpsKeptTunnelOff]): on the server port that tunnel would now keep the server from starting.
- */
-private fun initTunnelLocalPort(
-    prefs: MutablePreferences,
-    existingInstall: Boolean,
-) {
-    if (prefs.contains(TUNNEL_LOCAL_PORT_KEY)) return
-    prefs[TUNNEL_LOCAL_PORT_KEY] =
-        if (existingInstall && !httpsKeptTunnelOff(prefs)) {
-            prefs[PORT_KEY] ?: ServerConfig.DEFAULT_PORT
-        } else {
-            Random.nextInt(ServerConfig.TUNNEL_LOCAL_PORT_RANDOM_MIN, ServerConfig.TUNNEL_LOCAL_PORT_RANDOM_MAX + 1)
-        }
-}
+internal fun generateTokenString(): String = UUID.randomUUID().toString()
 
 private fun getBuiltinLocationPermissionsInternal(prefs: Preferences): Map<String, BuiltinPermissions> {
     val json = prefs[BUILTIN_LOCATION_PERMISSIONS_KEY] ?: return emptyMap()
@@ -329,25 +271,7 @@ class SettingsRepositoryImpl
         }
 
         override suspend fun ensureAuthModelMigrated() {
-            dataStore.edit { prefs ->
-                val existingInstall = isExistingInstall(prefs)
-                // One-time bearer-enabled migration (idempotent; guarded).
-                if (prefs[BEARER_TOKEN_ENABLED_INITIALIZED_KEY] != true) {
-                    val wasInitialized = prefs[BEARER_TOKEN_INITIALIZED_KEY] == true
-                    val hadToken = !prefs[BEARER_TOKEN_KEY].isNullOrEmpty()
-                    prefs[BEARER_TOKEN_ENABLED_KEY] = if (wasInitialized) hadToken else true
-                    prefs[BEARER_TOKEN_ENABLED_INITIALIZED_KEY] = true
-                }
-                // Bearer-token auto-generation: only when bearer is enabled and empty.
-                if (prefs[BEARER_TOKEN_INITIALIZED_KEY] != true) {
-                    if (prefs[BEARER_TOKEN_ENABLED_KEY] == true && prefs[BEARER_TOKEN_KEY].isNullOrEmpty()) {
-                        prefs[BEARER_TOKEN_KEY] = generateTokenString()
-                    }
-                    prefs[BEARER_TOKEN_INITIALIZED_KEY] = true
-                }
-                migrateTunnelProvider(prefs)
-                initTunnelLocalPort(prefs, existingInstall)
-            }
+            dataStore.edit(::migrateSettings)
         }
 
         /** Reads the previous scalar value, persists [newValue], and submits a coalesced change entry. */
@@ -489,10 +413,22 @@ class SettingsRepositoryImpl
 
         override suspend fun updateToolCallIndicatorEnabled(enabled: Boolean) {
             dataStore.edit { prefs ->
-                val old = prefs[TOOL_CALL_INDICATOR_ENABLED_KEY] ?: true
+                val old = prefs[TOOL_CALL_INDICATOR_ENABLED_KEY] ?: false
                 prefs[TOOL_CALL_INDICATOR_ENABLED_KEY] = enabled
                 logToggle("tool_call_indicator", old, enabled, "Tool-call indicator")
             }
+        }
+
+        override suspend fun updateScreenshotFormat(format: ScreenshotFormat) {
+            dataStore.edit { it[SCREENSHOT_FORMAT_KEY] = format.name }
+        }
+
+        override suspend fun updateScreenshotResolution(resolution: ScreenshotResolution) {
+            dataStore.edit { it[SCREENSHOT_RESOLUTION_KEY] = resolution.name }
+        }
+
+        override suspend fun updateRootInputEnabled(enabled: Boolean) {
+            dataStore.edit { it[ROOT_INPUT_ENABLED_KEY] = enabled }
         }
 
         override val serverRunning: Flow<Boolean> =

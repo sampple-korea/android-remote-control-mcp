@@ -1,5 +1,6 @@
 package com.danielealbano.androidremotecontrolmcp.services.accessibility
 
+import com.danielealbano.androidremotecontrolmcp.privacy.SCREEN_POLICY_OFF
 // ─────────────────────────────────────────────────────────────────────────────
 // Screen-state diffing for get_screen_state (diff=true)
 //
@@ -43,6 +44,8 @@ data class ScreenStateRowEntry(
 data class ScreenStateRows(
     val options: ScreenStateFormatOptions,
     val entries: Map<String, ScreenStateRowEntry>,
+    val indexed: Boolean = false,
+    val policySignature: String = SCREEN_POLICY_OFF,
 ) {
     val nodeCount: Int get() = entries.size
 }
@@ -61,6 +64,7 @@ data class ScreenStateDiff(
     val removed: List<ScreenStateRowEntry>,
     val baselineNodeCount: Int,
     val currentNodeCount: Int,
+    val indexed: Boolean = false,
 ) {
     val changeCount: Int get() = added.size + changed.size + removed.size
 
@@ -76,30 +80,34 @@ data class ScreenStateDiff(
 internal fun CompactTreeFormatter.collectScreenStateRows(
     result: MultiWindowResult,
     options: ScreenStateFormatOptions,
+    indices: Map<String, Int> = emptyMap(),
+    policySignature: String = SCREEN_POLICY_OFF,
 ): ScreenStateRows {
     val entries = LinkedHashMap<String, ScreenStateRowEntry>()
-    for (windowData in result.windows) {
-        collectWindowRows(windowData.tree, buildWindowHeader(windowData), options, entries)
+    for (window in result.windows) {
+        collectWindowRows(window.tree, window, options, indices, entries)
     }
-    return ScreenStateRows(options, entries)
+    return ScreenStateRows(options, entries, indices.isNotEmpty(), policySignature)
 }
 
 private fun CompactTreeFormatter.collectWindowRows(
     node: AccessibilityNodeData,
-    windowHeader: String,
+    window: WindowData,
     options: ScreenStateFormatOptions,
+    indices: Map<String, Int>,
     entries: MutableMap<String, ScreenStateRowEntry>,
 ) {
     if (isListed(node, options)) {
         val row =
             StringBuilder()
-                .also { appendElementRow(it, node) }
-                .toString()
+                .also {
+                    appendElementRow(it, node, window.packageName, indices[node.id], indexed = indices.isNotEmpty())
+                }.toString()
                 .trimEnd('\n')
-        entries[node.id] = ScreenStateRowEntry(node.id, windowHeader, row, node.actions)
+        entries[node.id] = ScreenStateRowEntry(node.id, buildWindowHeader(window), row, node.actions)
     }
     for (child in node.children) {
-        collectWindowRows(child, windowHeader, options, entries)
+        collectWindowRows(child, window, options, indices, entries)
     }
 }
 
@@ -114,7 +122,7 @@ internal fun computeScreenStateDiff(
         val previous = baseline.entries[id]
         when {
             previous == null -> added.add(entry)
-            previous.comparable != entry.comparable -> changed.add(entry)
+            previous.comparable != entry.comparable || previous.windowHeader != entry.windowHeader -> changed.add(entry)
         }
     }
     val removed =
@@ -127,11 +135,12 @@ internal fun computeScreenStateDiff(
         removed = removed,
         baselineNodeCount = baseline.nodeCount,
         currentNodeCount = current.nodeCount,
+        indexed = baseline.indexed || current.indexed,
     )
 }
 
 /**
- * Renders [diff] in the full state's text conventions: a leading note line, the flags legend, the
+ * Renders [diff] in the full state's text conventions: a leading note line, the
  * screen line, then one section per affected window with the TSV header and one row per changed
  * node, prefixed with its marker (`+` added, `~` changed, `-` removed). The window's added/changed
  * nodes with labelled actions get the usual actions section. There is no hierarchy section: the
@@ -160,12 +169,11 @@ internal fun formatScreenStateDiff(
             "Rows are prefixed with their change marker. " +
             "Call get_screen_state without diff=true for the full state.",
     )
-    sb.appendLine(CompactTreeFormatter.NOTE_LINE_FLAGS_LEGEND)
     sb.appendLine(screenLine)
 
     for ((windowHeader, section) in groupDiffByWindow(diff)) {
         sb.appendLine(windowHeader)
-        sb.appendLine(CompactTreeFormatter.HEADER)
+        sb.appendLine(if (diff.indexed) CompactTreeFormatter.INDEXED_HEADER else CompactTreeFormatter.HEADER)
         for (row in section.rows) sb.appendLine(row)
         val withActions = section.actionEntries
         if (withActions.isNotEmpty()) {

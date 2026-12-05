@@ -3,7 +3,7 @@ package com.danielealbano.androidremotecontrolmcp.mcp.tools
 import android.graphics.Bitmap
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
-import com.danielealbano.androidremotecontrolmcp.data.model.ScreenshotData
+import com.danielealbano.androidremotecontrolmcp.data.model.ScreenshotFormat
 import com.danielealbano.androidremotecontrolmcp.mcp.McpToolException
 import com.danielealbano.androidremotecontrolmcp.services.accessibility.AccessibilityNodeCache
 import com.danielealbano.androidremotecontrolmcp.services.accessibility.AccessibilityNodeData
@@ -68,6 +68,8 @@ class ScreenIntrospectionToolsTest {
         mockCompactTreeFormatter = mockk<CompactTreeFormatter>()
         mockScreenshotAnnotator = mockk(relaxed = true)
         mockScreenshotEncoder = mockk(relaxed = true)
+        every { mockScreenshotEncoder.resizeBitmapProportional(any(), any(), any()) } answers { firstArg() }
+        every { mockScreenshotEncoder.encodeToBase64(any()) } answers { firstArg<ByteArray>().decodeToString() }
         mockNodeCache = mockk<AccessibilityNodeCache>(relaxed = true)
         mockRootNode = mockk<AccessibilityNodeInfo>(relaxed = true)
         mockWindowInfo = mockk<AccessibilityWindowInfo>(relaxed = true)
@@ -118,18 +120,11 @@ class ScreenIntrospectionToolsTest {
         )
 
     private val sampleCompactOutput =
-        "note:structural-only nodes are omitted from the tree\n" +
-            "note:certain elements are custom and will not be properly reported, " +
-            "if needed or if tools are not working as expected set " +
-            "include_screenshot=true to see the screen and take what you see into account\n" +
-            "note:flags: on=onscreen off=offscreen clk=clickable lclk=longClickable " +
-            "foc=focusable scr=scrollable edt=editable ena=enabled pwd=password\n" +
-            "note:offscreen items require scroll (mode=until) before interaction\n" +
-            "screen:1080x2400 density:420 orientation:portrait\n" +
+        "screen:1080x2400 density:420 orientation:portrait\n" +
             "--- window:0 type:APPLICATION pkg:com.example title:Test activity:.Main " +
             "layer:0 focused:true ---\n" +
             "node_id\tclass\ttext\tdesc\tres_id\tbounds\tflags\n" +
-            "node_btn\tButton\tOK\t-\t-\t100,200,300,260\ton,clk,ena\n" +
+            "node_btn\tButton\tOK\t-\t-\t100,200,300,260\tclk\n" +
             "hierarchy:\nnode_btn"
 
     @Suppress("LongMethod")
@@ -151,7 +146,7 @@ class ScreenIntrospectionToolsTest {
         every { mockAccessibilityServiceProvider.getScreenInfo() } returns sampleScreenInfo
         every { mockTreeParser.parseTree(mockRootNode, "root_w0", any()) } returns sampleTree
         every {
-            mockCompactTreeFormatter.formatMultiWindow(any(), eq(sampleScreenInfo))
+            mockCompactTreeFormatter.formatMultiWindow(any(), eq(sampleScreenInfo), any(), any())
         } returns sampleCompactOutput
         every { mockCompactTreeFormatter.shouldKeepNode(any()) } returns true
     }
@@ -194,7 +189,7 @@ class ScreenIntrospectionToolsTest {
 
                 assertEquals(1, result.content.size)
                 val textContent = result.content[0] as TextContent
-                assertEquals(sampleCompactOutput, stripUntrustedWarning(textContent.text))
+                assertEquals(sampleCompactOutput, stripUntrustedWarning(textContent.text).substringAfter('\n'))
             }
 
         @Test
@@ -236,27 +231,24 @@ class ScreenIntrospectionToolsTest {
                 val mockBitmap = mockk<Bitmap>(relaxed = true)
                 val mockAnnotatedBitmap = mockk<Bitmap>(relaxed = true)
                 coEvery {
-                    mockScreenCaptureProvider.captureScreenshotBitmap(
-                        GetScreenStateHandler.SCREENSHOT_MAX_SIZE,
-                        GetScreenStateHandler.SCREENSHOT_MAX_SIZE,
-                    )
+                    mockScreenCaptureProvider.captureRawBitmap()
                 } returns Result.success(mockBitmap)
                 every {
-                    mockScreenshotAnnotator.annotate(any(), any(), any(), any())
+                    mockScreenshotAnnotator.annotate(any(), any(), any(), any(), any())
                 } returns mockAnnotatedBitmap
                 every {
-                    mockScreenshotEncoder.bitmapToScreenshotData(any(), any())
-                } returns ScreenshotData(data = "base64data", width = 700, height = 500)
+                    mockScreenshotEncoder.encodeBitmap(any(), any(), any())
+                } returns "base64data".encodeToByteArray()
 
                 val params = buildJsonObject { put("include_screenshot", true) }
                 val result = handler.execute(params)
 
                 assertEquals(2, result.content.size)
                 val textContent = result.content[0] as TextContent
-                assertEquals(sampleCompactOutput, stripUntrustedWarning(textContent.text))
+                assertEquals(sampleCompactOutput, stripUntrustedWarning(textContent.text).substringAfter('\n'))
                 val imageContent = result.content[1] as ImageContent
                 assertEquals("base64data", imageContent.data)
-                assertEquals("image/jpeg", imageContent.mimeType)
+                assertEquals("image/webp", imageContent.mimeType)
             }
 
         @Test
@@ -268,23 +260,20 @@ class ScreenIntrospectionToolsTest {
                 val mockBitmap = mockk<Bitmap>(relaxed = true)
                 val mockAnnotatedBitmap = mockk<Bitmap>(relaxed = true)
                 coEvery {
-                    mockScreenCaptureProvider.captureScreenshotBitmap(any(), any())
+                    mockScreenCaptureProvider.captureRawBitmap()
                 } returns Result.success(mockBitmap)
                 every {
-                    mockScreenshotAnnotator.annotate(any(), any(), any(), any())
+                    mockScreenshotAnnotator.annotate(any(), any(), any(), any(), any())
                 } returns mockAnnotatedBitmap
                 every {
-                    mockScreenshotEncoder.bitmapToScreenshotData(any(), any())
-                } returns ScreenshotData(data = "base64data", width = 700, height = 500)
+                    mockScreenshotEncoder.encodeBitmap(any(), any(), any())
+                } returns "base64data".encodeToByteArray()
 
                 val params = buildJsonObject { put("include_screenshot", true) }
                 handler.execute(params)
 
                 coVerify(exactly = 1) {
-                    mockScreenCaptureProvider.captureScreenshotBitmap(
-                        GetScreenStateHandler.SCREENSHOT_MAX_SIZE,
-                        GetScreenStateHandler.SCREENSHOT_MAX_SIZE,
-                    )
+                    mockScreenCaptureProvider.captureRawBitmap()
                 }
             }
 
@@ -299,7 +288,7 @@ class ScreenIntrospectionToolsTest {
                 assertEquals(1, result.content.size)
                 assertTrue(result.content[0] is TextContent)
                 coVerify(exactly = 0) {
-                    mockScreenCaptureProvider.captureScreenshotBitmap(any(), any())
+                    mockScreenCaptureProvider.captureRawBitmap()
                 }
             }
 
@@ -315,7 +304,7 @@ class ScreenIntrospectionToolsTest {
                 assertEquals(1, result.content.size)
                 assertTrue(result.content[0] is TextContent)
                 coVerify(exactly = 0) {
-                    mockScreenCaptureProvider.captureScreenshotBitmap(any(), any())
+                    mockScreenCaptureProvider.captureRawBitmap()
                 }
             }
 
@@ -369,7 +358,7 @@ class ScreenIntrospectionToolsTest {
                 setupReadyService()
                 every { mockScreenCaptureProvider.isScreenCaptureAvailable() } returns true
                 coEvery {
-                    mockScreenCaptureProvider.captureScreenshotBitmap(any(), any())
+                    mockScreenCaptureProvider.captureRawBitmap()
                 } returns Result.failure(RuntimeException("Screenshot capture failed"))
 
                 val params = buildJsonObject { put("include_screenshot", true) }
@@ -470,11 +459,11 @@ class ScreenIntrospectionToolsTest {
             every { mockScreenCaptureProvider.isScreenCaptureAvailable() } returns true
             val captured = mockk<Bitmap>(relaxed = true)
             val annotated = mockk<Bitmap>(relaxed = true)
-            coEvery { mockScreenCaptureProvider.captureScreenshotBitmap(any(), any()) } returns Result.success(captured)
-            every { mockScreenshotAnnotator.annotate(any(), any(), any(), any()) } returns annotated
+            coEvery { mockScreenCaptureProvider.captureRawBitmap() } returns Result.success(captured)
+            every { mockScreenshotAnnotator.annotate(any(), any(), any(), any(), any()) } returns annotated
             every {
-                mockScreenshotEncoder.bitmapToScreenshotData(any(), any())
-            } returns ScreenshotData(data = "base64data", width = 700, height = 500)
+                mockScreenshotEncoder.encodeBitmap(any(), any(), any())
+            } returns "base64data".encodeToByteArray()
             return captured to annotated
         }
 
@@ -494,8 +483,14 @@ class ScreenIntrospectionToolsTest {
                     )
 
                 assertEquals(2, result.content.size)
-                verify(exactly = 0) { mockScreenshotAnnotator.annotate(any(), any(), any(), any()) }
-                verify { mockScreenshotEncoder.bitmapToScreenshotData(captured, ScreenCaptureProvider.DEFAULT_QUALITY) }
+                verify(exactly = 0) { mockScreenshotAnnotator.annotate(any(), any(), any(), any(), any()) }
+                verify {
+                    mockScreenshotEncoder.encodeBitmap(
+                        captured,
+                        ScreenshotFormat.WEBP.defaultQuality,
+                        ScreenshotFormat.WEBP,
+                    )
+                }
             }
 
         @Test
@@ -520,7 +515,7 @@ class ScreenIntrospectionToolsTest {
                 }
                 val annotated = slot<List<AccessibilityNodeData>>()
                 every {
-                    mockScreenshotAnnotator.annotate(any(), capture(annotated), any(), any())
+                    mockScreenshotAnnotator.annotate(any(), capture(annotated), any(), any(), any())
                 } returns mockk(relaxed = true)
 
                 handler.execute(buildJsonObject { put("include_screenshot", true) })
@@ -537,7 +532,7 @@ class ScreenIntrospectionToolsTest {
                 every { mockWindowInfo.type } returns AccessibilityWindowInfo.TYPE_SYSTEM
                 val annotated = slot<List<AccessibilityNodeData>>()
                 every {
-                    mockScreenshotAnnotator.annotate(any(), capture(annotated), any(), any())
+                    mockScreenshotAnnotator.annotate(any(), capture(annotated), any(), any(), any())
                 } returns mockk(relaxed = true)
 
                 handler.execute(buildJsonObject { put("include_screenshot", true) })
@@ -554,7 +549,7 @@ class ScreenIntrospectionToolsTest {
                 every { mockWindowInfo.type } returns AccessibilityWindowInfo.TYPE_INPUT_METHOD
                 val annotated = slot<List<AccessibilityNodeData>>()
                 every {
-                    mockScreenshotAnnotator.annotate(any(), capture(annotated), any(), any())
+                    mockScreenshotAnnotator.annotate(any(), capture(annotated), any(), any(), any())
                 } returns mockk(relaxed = true)
 
                 handler.execute(buildJsonObject { put("include_screenshot", true) })
@@ -572,7 +567,11 @@ class ScreenIntrospectionToolsTest {
                 handler.execute(buildJsonObject { put("include_screenshot", true) })
 
                 verify {
-                    mockScreenshotEncoder.bitmapToScreenshotData(annotated, ScreenCaptureProvider.DEFAULT_QUALITY)
+                    mockScreenshotEncoder.encodeBitmap(
+                        annotated,
+                        ScreenshotFormat.WEBP.defaultQuality,
+                        ScreenshotFormat.WEBP,
+                    )
                 }
             }
 
@@ -857,14 +856,14 @@ class ScreenIntrospectionToolsTest {
                 every { mockScreenCaptureProvider.isScreenCaptureAvailable() } returns true
                 val mockBitmap = mockk<Bitmap>(relaxed = true)
                 coEvery {
-                    mockScreenCaptureProvider.captureScreenshotBitmap(any(), any())
+                    mockScreenCaptureProvider.captureRawBitmap()
                 } returns Result.success(mockBitmap)
                 every {
-                    mockScreenshotAnnotator.annotate(any(), any(), any(), any())
+                    mockScreenshotAnnotator.annotate(any(), any(), any(), any(), any())
                 } returns mockBitmap
                 every {
-                    mockScreenshotEncoder.bitmapToScreenshotData(any(), any())
-                } returns ScreenshotData(data = "imgdata", width = 700, height = 500)
+                    mockScreenshotEncoder.encodeBitmap(any(), any(), any())
+                } returns "imgdata".encodeToByteArray()
 
                 val params = buildJsonObject { put("include_screenshot", true) }
                 val result = handler.execute(params)

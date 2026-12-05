@@ -1,12 +1,10 @@
 package com.danielealbano.androidremotecontrolmcp.mcp.tools
 
 import android.os.SystemClock
-import android.util.Log
 import com.danielealbano.androidremotecontrolmcp.mcp.McpToolException
 import com.danielealbano.androidremotecontrolmcp.services.accessibility.AccessibilityServiceProvider
 import com.danielealbano.androidremotecontrolmcp.services.accessibility.AccessibilityTreeLock
 import kotlinx.coroutines.delay
-import javax.inject.Inject
 
 /**
  * Generates a [TreeFingerprint] of the current UI by walking the raw
@@ -77,69 +75,109 @@ private fun generateCurrentTreeFingerprintLocked(
     return treeFingerprint.generateFromRawNodes(listOf(rootNode))
 }
 
-/**
- * Waits until the UI stops changing ("settles"), using the same fingerprint polling as
- * wait_for_idle: the UI is settled when two consecutive fingerprints, taken
- * [IDLE_CHECK_INTERVAL_MS] apart, match exactly.
- *
- * Unlike wait_for_idle this never fails on timeout: it returns false and the caller proceeds
- * with the current state. Only [McpToolException.PermissionDenied] propagates (the caller's
- * own read would fail with the same error anyway); transient tree-read failures during a
- * transition just reset the idle counter.
- */
-class ScreenSettler
-    @Inject
-    constructor(
-        private val accessibilityServiceProvider: AccessibilityServiceProvider,
+/** Bounded UI settling: observe native events, fingerprint browsers with unreliable event clocks. */
+class ScreenSettler(
+    private val accessibilityServiceProvider: AccessibilityServiceProvider,
+    private val rootInputActive: () -> Boolean = { false },
+) {
+    private val treeFingerprint = TreeFingerprint()
+
+    @Volatile
+    private var observedWebContent: Pair<String?, Boolean>? = null
+
+    fun recordTreeWebContent(
+        packageName: String?,
+        hasWebView: Boolean,
     ) {
-        private val treeFingerprint = TreeFingerprint()
+        observedWebContent = packageName to hasWebView
+    }
 
-        /** Returns true when the UI settled within [timeoutMs], false on timeout. */
-        @Suppress("ReturnCount", "NestedBlockDepth")
-        suspend fun awaitIdle(timeoutMs: Long): Boolean {
-            if (timeoutMs <= 0) return false
-            val startTime = SystemClock.elapsedRealtime()
-            var previousFingerprint: IntArray? = null
-            var consecutiveIdleChecks = 0
-
-            while (SystemClock.elapsedRealtime() - startTime < timeoutMs) {
-                try {
-                    val currentFingerprint =
-                        generateCurrentTreeFingerprint(accessibilityServiceProvider, treeFingerprint)
-
-                    if (previousFingerprint != null) {
-                        val similarity = treeFingerprint.compare(previousFingerprint, currentFingerprint)
-                        if (similarity >= TreeFingerprint.FULL_MATCH_PERCENTAGE) {
-                            consecutiveIdleChecks++
-                            if (consecutiveIdleChecks >= REQUIRED_IDLE_CHECKS) {
-                                val elapsed = SystemClock.elapsedRealtime() - startTime
-                                Log.d(TAG, "settle: UI idle after ${elapsed}ms")
-                                return true
-                            }
-                        } else {
-                            consecutiveIdleChecks = 0
-                        }
-                    }
-                    previousFingerprint = currentFingerprint
-                } catch (e: McpToolException) {
-                    if (e is McpToolException.PermissionDenied) throw e
-                    // Tree parse failures during transitions — reset idle counter
-                    consecutiveIdleChecks = 0
-                    previousFingerprint = null
-                }
-
-                delay(IDLE_CHECK_INTERVAL_MS)
-            }
-
-            Log.d(TAG, "settle: UI did not settle within ${timeoutMs}ms, continuing anyway")
-            return false
-        }
-
-        companion object {
-            private const val TAG = "MCP:ScreenSettler"
-            private const val IDLE_CHECK_INTERVAL_MS = 250L
-
-            /** Number of consecutive matching fingerprints required to consider the UI settled. */
-            private const val REQUIRED_IDLE_CHECKS = 2
+    suspend fun awaitIdle(timeoutMs: Long): Boolean {
+        if (timeoutMs <= 0) return false
+        requireAccessibility()
+        val root = rootInputActive()
+        return if (needsFingerprint()) {
+            awaitStableFingerprint(timeoutMs, if (root) ROOT_FINGERPRINT_MS else DEFAULT_FINGERPRINT_MS)
+        } else {
+            awaitQuietEvents(timeoutMs, if (root) ROOT_QUIET_MS else DEFAULT_QUIET_MS)
         }
     }
+
+    private fun requireAccessibility() {
+        if (!accessibilityServiceProvider.isReady()) {
+            throw McpToolException.PermissionDenied("Accessibility service not enabled or not ready.")
+        }
+    }
+
+    private fun needsFingerprint(): Boolean {
+        val pkg = accessibilityServiceProvider.getCurrentPackageName()
+        return accessibilityServiceProvider.lastUiChangeMs() == 0L || pkg in BROWSER_PACKAGES ||
+            (pkg != null && observedWebContent == (pkg to true)) ||
+            accessibilityServiceProvider.getCurrentActivityName()?.contains("WebView", ignoreCase = true) == true
+    }
+
+    private suspend fun awaitQuietEvents(
+        timeoutMs: Long,
+        quietMs: Long,
+    ): Boolean {
+        val start = SystemClock.elapsedRealtime()
+        var remaining = timeoutMs
+        while (remaining > 0) {
+            delay(minOf(POLL_SLICE_MS, remaining))
+            val now = SystemClock.elapsedRealtime()
+            remaining = timeoutMs - (now - start)
+            requireAccessibility()
+            val lastChange = maxOf(start, accessibilityServiceProvider.lastUiChangeMs())
+            if (remaining > 0 && now - lastChange >= quietMs) return true
+        }
+        return false
+    }
+
+    private suspend fun awaitStableFingerprint(
+        timeoutMs: Long,
+        intervalMs: Long,
+    ): Boolean {
+        val start = SystemClock.elapsedRealtime()
+        var previous: IntArray? = null
+        var matches = 0
+        while (SystemClock.elapsedRealtime() - start < timeoutMs) {
+            val current = readFingerprint()
+            matches = if (current != null && previous != null && current.contentEquals(previous)) matches + 1 else 0
+            val remaining = timeoutMs - (SystemClock.elapsedRealtime() - start)
+            if (remaining > 0 && matches >= REQUIRED_IDLE_CHECKS) return true
+            previous = current
+            if (remaining > 0) delay(minOf(intervalMs, remaining))
+        }
+        return false
+    }
+
+    private fun readFingerprint(): IntArray? =
+        try {
+            generateCurrentTreeFingerprint(accessibilityServiceProvider, treeFingerprint)
+        } catch (e: McpToolException) {
+            if (e is McpToolException.PermissionDenied) throw e
+            null
+        }
+
+    private companion object {
+        const val ROOT_QUIET_MS = 80L
+        const val DEFAULT_QUIET_MS = 150L
+        const val POLL_SLICE_MS = 40L
+        const val ROOT_FINGERPRINT_MS = 120L
+        const val DEFAULT_FINGERPRINT_MS = 180L
+        const val REQUIRED_IDLE_CHECKS = 2
+        val BROWSER_PACKAGES =
+            setOf(
+                "com.android.chrome",
+                "org.mozilla.firefox",
+                "com.sec.android.app.sbrowser",
+                "com.microsoft.emmx",
+                "com.brave.browser",
+                "com.opera.browser",
+                "com.kiwibrowser.browser",
+                "com.duckduckgo.mobile.android",
+                "com.vivaldi.browser",
+                "org.chromium.webview_shell",
+            )
+    }
+}

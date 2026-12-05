@@ -33,7 +33,9 @@ import com.danielealbano.androidremotecontrolmcp.data.model.OptionalToolPermissi
 import com.danielealbano.androidremotecontrolmcp.data.model.OptionalToolPermissions
 import com.danielealbano.androidremotecontrolmcp.data.model.ServerStatus
 import com.danielealbano.androidremotecontrolmcp.data.model.ToolPermissionsConfig
+import com.danielealbano.androidremotecontrolmcp.data.model.ToolPreset
 import com.danielealbano.androidremotecontrolmcp.ui.components.MiuixLazyPage
+import com.danielealbano.androidremotecontrolmcp.ui.components.SegmentedChoice
 import com.danielealbano.androidremotecontrolmcp.ui.components.SwitchOnlyPreference
 import com.danielealbano.androidremotecontrolmcp.ui.theme.WarningAmber
 import com.danielealbano.androidremotecontrolmcp.ui.viewmodels.MainViewModel
@@ -76,45 +78,32 @@ internal val ALL_TOOL_CATEGORIES: List<ToolCategory> =
         ToolCategory(
             R.string.mcp_tools_category_system,
             listOf(
-                ToolEntry("press_back", R.string.mcp_tool_press_back),
-                ToolEntry("press_home", R.string.mcp_tool_press_home),
-                ToolEntry("press_recents", R.string.mcp_tool_press_recents),
-                ToolEntry("open_notifications", R.string.mcp_tool_open_notifications),
-                ToolEntry("open_quick_settings", R.string.mcp_tool_open_quick_settings),
-                ToolEntry("dismiss_keyboard", R.string.mcp_tool_dismiss_keyboard),
+                ToolEntry("system_action", R.string.mcp_tool_system_action),
             ),
         ),
         ToolCategory(
             R.string.mcp_tools_category_touch,
             listOf(
                 ToolEntry("tap", R.string.mcp_tool_tap),
-                ToolEntry("long_press", R.string.mcp_tool_long_press),
-                ToolEntry("double_tap", R.string.mcp_tool_double_tap),
-                ToolEntry("swipe", R.string.mcp_tool_swipe),
+                ToolEntry("gesture", R.string.mcp_tool_gesture),
                 ToolEntry("scroll", R.string.mcp_tool_scroll),
-            ),
-        ),
-        ToolCategory(
-            R.string.mcp_tools_category_gestures,
-            listOf(
-                ToolEntry("pinch", R.string.mcp_tool_pinch),
-                ToolEntry("custom_gesture", R.string.mcp_tool_custom_gesture),
             ),
         ),
         ToolCategory(
             R.string.mcp_tools_category_node_actions,
             listOf(
                 ToolEntry("find_nodes", R.string.mcp_tool_find_nodes),
-                ToolEntry("click_node", R.string.mcp_tool_click_node),
-                ToolEntry("long_click_node", R.string.mcp_tool_long_click_node),
                 ToolEntry("perform_node_action", R.string.mcp_tool_perform_node_action),
-                ToolEntry("tap_node", R.string.mcp_tool_tap_node),
             ),
         ),
         ToolCategory(
             R.string.mcp_tools_category_text_input,
             listOf(
-                ToolEntry("edit_text", R.string.mcp_tool_edit_text),
+                ToolEntry(
+                    "edit_text",
+                    R.string.mcp_tool_edit_text,
+                    listOf(ParamEntry("vkbd", R.string.mcp_tool_param_vkbd)),
+                ),
                 ToolEntry("press_key", R.string.mcp_tool_press_key),
             ),
         ),
@@ -123,8 +112,7 @@ internal val ALL_TOOL_CATEGORIES: List<ToolCategory> =
             listOf(
                 ToolEntry("get_clipboard", R.string.mcp_tool_get_clipboard),
                 ToolEntry("set_clipboard", R.string.mcp_tool_set_clipboard),
-                ToolEntry("wait_for_node", R.string.mcp_tool_wait_for_node),
-                ToolEntry("wait_for_idle", R.string.mcp_tool_wait_for_idle),
+                ToolEntry("wait", R.string.mcp_tool_wait),
                 ToolEntry("get_node_details", R.string.mcp_tool_get_node_details),
                 ToolEntry("batch_actions", R.string.mcp_tool_batch_actions),
             ),
@@ -136,8 +124,7 @@ internal val ALL_TOOL_CATEGORIES: List<ToolCategory> =
                 ToolEntry("list_files", R.string.mcp_tool_list_files),
                 ToolEntry("read_file", R.string.mcp_tool_read_file),
                 ToolEntry("write_file", R.string.mcp_tool_write_file),
-                ToolEntry("append_file", R.string.mcp_tool_append_file),
-                ToolEntry("file_replace", R.string.mcp_tool_file_replace),
+                ToolEntry("file_edit", R.string.mcp_tool_file_edit),
                 ToolEntry("download_from_url", R.string.mcp_tool_download_from_url),
                 ToolEntry("delete_file", R.string.mcp_tool_delete_file),
             ),
@@ -154,8 +141,6 @@ internal val ALL_TOOL_CATEGORIES: List<ToolCategory> =
             R.string.mcp_tools_category_camera,
             listOf(
                 ToolEntry("list_cameras", R.string.mcp_tool_list_cameras),
-                ToolEntry("list_camera_photo_resolutions", R.string.mcp_tool_list_camera_photo_resolutions),
-                ToolEntry("list_camera_video_resolutions", R.string.mcp_tool_list_camera_video_resolutions),
                 ToolEntry("take_camera_photo", R.string.mcp_tool_take_camera_photo),
                 ToolEntry(
                     "save_camera_video",
@@ -175,11 +160,7 @@ internal val ALL_TOOL_CATEGORIES: List<ToolCategory> =
             R.string.mcp_tools_category_notifications,
             listOf(
                 ToolEntry("notification_list", R.string.mcp_tool_notification_list),
-                ToolEntry("notification_open", R.string.mcp_tool_notification_open),
-                ToolEntry("notification_dismiss", R.string.mcp_tool_notification_dismiss),
-                ToolEntry("notification_snooze", R.string.mcp_tool_notification_snooze),
-                ToolEntry("notification_action", R.string.mcp_tool_notification_action),
-                ToolEntry("notification_reply", R.string.mcp_tool_notification_reply),
+                ToolEntry("notification_interact", R.string.mcp_tool_notification_interact),
             ),
         ),
         ToolCategory(
@@ -207,6 +188,11 @@ internal val ALL_TOOL_CATEGORIES: List<ToolCategory> =
                 ToolEntry("shell_output", R.string.mcp_tool_shell_output),
                 ToolEntry("shell_kill", R.string.mcp_tool_shell_kill),
                 ToolEntry("shell_list", R.string.mcp_tool_shell_list),
+                ToolEntry("transfer_file", R.string.mcp_tool_transfer_file),
+                ToolEntry("install_apk", R.string.mcp_tool_install_apk),
+                ToolEntry("uninstall_app", R.string.mcp_tool_uninstall_app),
+                ToolEntry("reboot_device", R.string.mcp_tool_reboot_device),
+                ToolEntry("read_logcat", R.string.mcp_tool_read_logcat),
             ),
         ),
         ToolCategory(
@@ -301,6 +287,23 @@ fun McpToolsSettingsScreen(
                 text = stringResource(R.string.settings_mcp_tools_restart_note),
                 style = MiuixTheme.textStyles.footnote1,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                modifier = Modifier.padding(horizontal = 16.dp),
+            )
+        }
+        item {
+            val names = ALL_TOOL_CATEGORIES.flatMap { it.tools }.map { it.toolName }.toSet()
+            val options = ToolPreset.entries
+            SegmentedChoice(
+                options =
+                    listOf(
+                        stringResource(R.string.settings_preset_all),
+                        stringResource(R.string.settings_preset_core),
+                        stringResource(R.string.settings_preset_daily),
+                        stringResource(R.string.settings_preset_dev),
+                    ),
+                selectedIndex = options.indexOf(ToolPreset.detect(perms.disabledTools.intersect(names), names)),
+                onSelect = { viewModel.applyToolPreset(options[it], names) },
+                enabled = controlsEnabled,
                 modifier = Modifier.padding(horizontal = 16.dp),
             )
         }

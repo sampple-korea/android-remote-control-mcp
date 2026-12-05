@@ -221,11 +221,7 @@ class PermissionGatedToolsIntegrationTest {
         private val PREFIXED_NOTIFICATION_TOOLS =
             setOf(
                 "android_notification_list",
-                "android_notification_open",
-                "android_notification_dismiss",
-                "android_notification_snooze",
-                "android_notification_action",
-                "android_notification_reply",
+                "android_notification_interact",
             )
     }
 }

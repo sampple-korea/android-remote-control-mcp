@@ -356,9 +356,10 @@ class FileToolsIntegrationTest {
             McpIntegrationTestHelper.withTestApplication(deps) { client, _ ->
                 val result =
                     client.callTool(
-                        name = "android_append_file",
+                        name = "android_file_edit",
                         arguments =
                             mapOf(
+                                "operation" to "append",
                                 "location_id" to "loc1",
                                 "path" to "file.txt",
                                 "content" to "more data",
@@ -380,9 +381,10 @@ class FileToolsIntegrationTest {
             McpIntegrationTestHelper.withTestApplication(deps) { client, _ ->
                 val result =
                     client.callTool(
-                        name = "android_append_file",
+                        name = "android_file_edit",
                         arguments =
                             mapOf(
+                                "operation" to "append",
                                 "location_id" to "loc1",
                                 "path" to "file.txt",
                                 "content" to "more data",
@@ -409,9 +411,10 @@ class FileToolsIntegrationTest {
             McpIntegrationTestHelper.withTestApplication(deps) { client, _ ->
                 val result =
                     client.callTool(
-                        name = "android_file_replace",
+                        name = "android_file_edit",
                         arguments =
                             mapOf(
+                                "operation" to "replace",
                                 "location_id" to "loc1",
                                 "path" to "file.txt",
                                 "old_string" to "old",
@@ -435,9 +438,10 @@ class FileToolsIntegrationTest {
             McpIntegrationTestHelper.withTestApplication(deps) { client, _ ->
                 val result =
                     client.callTool(
-                        name = "android_file_replace",
+                        name = "android_file_edit",
                         arguments =
                             mapOf(
+                                "operation" to "replace",
                                 "location_id" to "loc1",
                                 "path" to "file.txt",
                                 "old_string" to "old",
@@ -462,9 +466,10 @@ class FileToolsIntegrationTest {
             McpIntegrationTestHelper.withTestApplication(deps) { client, _ ->
                 val result =
                     client.callTool(
-                        name = "android_file_replace",
+                        name = "android_file_edit",
                         arguments =
                             mapOf(
+                                "operation" to "replace",
                                 "location_id" to "loc1",
                                 "path" to "file.txt",
                                 "old_string" to "old",
@@ -690,9 +695,10 @@ class FileToolsIntegrationTest {
             McpIntegrationTestHelper.withTestApplication(deps) { client, _ ->
                 val result =
                     client.callTool(
-                        name = "android_append_file",
+                        name = "android_file_edit",
                         arguments =
                             mapOf(
+                                "operation" to "append",
                                 "location_id" to "loc1",
                                 "path" to "file.txt",
                                 "content" to "more data",
@@ -715,9 +721,10 @@ class FileToolsIntegrationTest {
             McpIntegrationTestHelper.withTestApplication(deps) { client, _ ->
                 val result =
                     client.callTool(
-                        name = "android_file_replace",
+                        name = "android_file_edit",
                         arguments =
                             mapOf(
+                                "operation" to "replace",
                                 "location_id" to "loc1",
                                 "path" to "file.txt",
                                 "old_string" to "old",

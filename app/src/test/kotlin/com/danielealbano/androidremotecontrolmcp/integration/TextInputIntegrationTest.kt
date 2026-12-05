@@ -289,8 +289,8 @@ class TextInputIntegrationTest {
             McpIntegrationTestHelper.withTestApplication(deps) { client, _ ->
                 val result =
                     client.callTool(
-                        name = "android_press_back",
-                        arguments = emptyMap(),
+                        name = "android_system_action",
+                        arguments = mapOf("action" to "back", "return_state" to "none"),
                     )
                 assertNotEquals(true, result.isError)
                 val text = (result.content[0] as TextContent).text

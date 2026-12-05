@@ -35,7 +35,7 @@ class McpProtocolIntegrationTest {
         }
 
     @Test
-    fun `listTools returns all 87 registered tools`() =
+    fun `listTools returns all 63 registered tools`() =
         runTest {
             McpIntegrationTestHelper.withTestApplication { client, _ ->
                 val result = client.listTools()
@@ -135,87 +135,55 @@ class McpProtocolIntegrationTest {
         }
 
     companion object {
-        private const val EXPECTED_TOOL_COUNT = 87
+        private const val EXPECTED_TOOL_COUNT = 63
 
         private val EXPECTED_TOOL_NAMES =
             setOf(
-                // Touch actions
-                "android_tap",
-                "android_long_press",
-                "android_double_tap",
-                "android_swipe",
-                "android_scroll",
-                // Gestures
-                "android_pinch",
-                "android_custom_gesture",
-                // Node actions
-                "android_find_nodes",
-                "android_click_node",
-                "android_long_click_node",
-                "android_perform_node_action",
-                "android_tap_node",
-                // Screen introspection
                 "android_get_screen_state",
                 "android_get_node_screenshots",
-                // System actions
-                "android_press_back",
-                "android_press_home",
-                "android_press_recents",
-                "android_open_notifications",
-                "android_open_quick_settings",
-                "android_dismiss_keyboard",
-                // Text input
+                "android_system_action",
+                "android_tap",
+                "android_gesture",
+                "android_scroll",
+                "android_find_nodes",
+                "android_perform_node_action",
                 "android_edit_text",
                 "android_press_key",
-                // Utility
                 "android_get_clipboard",
                 "android_set_clipboard",
-                "android_wait_for_node",
-                "android_wait_for_idle",
+                "android_wait",
                 "android_get_node_details",
-                // File tools
+                "android_batch_actions",
                 "android_list_storage_locations",
                 "android_list_files",
                 "android_read_file",
                 "android_write_file",
-                "android_append_file",
-                "android_file_replace",
+                "android_file_edit",
                 "android_download_from_url",
                 "android_delete_file",
-                // App management
                 "android_open_app",
                 "android_list_apps",
                 "android_close_app",
-                // Camera tools
                 "android_list_cameras",
-                "android_list_camera_photo_resolutions",
-                "android_list_camera_video_resolutions",
                 "android_take_camera_photo",
                 "android_save_camera_video",
-                // Intent tools
                 "android_send_intent",
                 "android_open_uri",
-                // Notification tools
                 "android_notification_list",
-                "android_notification_open",
-                "android_notification_dismiss",
-                "android_notification_snooze",
-                "android_notification_action",
-                "android_notification_reply",
-                // Location tools
+                "android_notification_interact",
                 "android_get_location",
-                // Sharing tools
                 "android_get_shared_content",
                 "android_share_file_via_web",
-                "android_write_file_chunk",
-                "android_read_file_chunk",
-                "android_file_info",
                 "android_shell_exec",
                 "android_shell_start",
                 "android_shell_output",
                 "android_shell_kill",
                 "android_shell_list",
-                // Contacts tools
+                "android_transfer_file",
+                "android_install_apk",
+                "android_uninstall_app",
+                "android_reboot_device",
+                "android_read_logcat",
                 "android_list_contact_accounts",
                 "android_search_contacts",
                 "android_get_contact",

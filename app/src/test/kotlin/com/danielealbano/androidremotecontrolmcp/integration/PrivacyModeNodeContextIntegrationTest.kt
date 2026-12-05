@@ -451,8 +451,14 @@ class PrivacyModeNodeContextIntegrationTest {
                 McpIntegrationTestHelper.withTestApplication(deps) { client, _ ->
                     val result =
                         client.callTool(
-                            name = "android_wait_for_node",
-                            arguments = mapOf("by" to "text", "value" to API_TOKEN_VALUE, "timeout" to 5000),
+                            name = "android_wait",
+                            arguments =
+                                mapOf(
+                                    "condition" to "node_appears",
+                                    "by" to "text",
+                                    "value" to API_TOKEN_VALUE,
+                                    "timeout" to 5000,
+                                ),
                         )
                     assertNotEquals(true, result.isError)
                     assertCredentialRedacted((result.content[0] as TextContent).text)
@@ -475,8 +481,14 @@ class PrivacyModeNodeContextIntegrationTest {
             McpIntegrationTestHelper.withTestApplication(deps) { client, _ ->
                 val result =
                     client.callTool(
-                        name = "android_click_node",
-                        arguments = mapOf("by" to "resource_id", "value" to "api_token"),
+                        name = "android_tap",
+                        arguments =
+                            mapOf(
+                                "type" to "normal",
+                                "return_state" to "none",
+                                "by" to "resource_id",
+                                "value" to "api_token",
+                            ),
                     )
                 assertEquals(true, result.isError)
                 val text = (result.content[0] as TextContent).text
@@ -514,8 +526,14 @@ class PrivacyModeNodeContextIntegrationTest {
                 McpIntegrationTestHelper.withTestApplication(deps) { client, _ ->
                     val result =
                         client.callTool(
-                            name = "android_wait_for_node",
-                            arguments = mapOf("by" to "content_desc", "value" to "Contact", "timeout" to 5000),
+                            name = "android_wait",
+                            arguments =
+                                mapOf(
+                                    "condition" to "node_appears",
+                                    "by" to "content_desc",
+                                    "value" to "Contact",
+                                    "timeout" to 5000,
+                                ),
                         )
                     assertNotEquals(true, result.isError)
                     val text = (result.content[0] as TextContent).text

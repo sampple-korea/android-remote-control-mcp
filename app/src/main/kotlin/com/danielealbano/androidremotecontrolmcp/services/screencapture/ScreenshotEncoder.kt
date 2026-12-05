@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.media.Image
 import android.util.Base64
 import com.danielealbano.androidremotecontrolmcp.data.model.ScreenshotData
+import com.danielealbano.androidremotecontrolmcp.data.model.ScreenshotFormat
 import java.io.ByteArrayOutputStream
 import javax.inject.Inject
 
@@ -63,12 +64,23 @@ class ScreenshotEncoder
         fun encodeBitmapToJpeg(
             bitmap: Bitmap,
             quality: Int,
+        ): ByteArray = encodeBitmap(bitmap, quality, ScreenshotFormat.JPEG)
+
+        fun encodeBitmap(
+            bitmap: Bitmap,
+            quality: Int,
+            format: ScreenshotFormat,
         ): ByteArray {
+            val compression =
+                when (format) {
+                    ScreenshotFormat.JPEG -> Bitmap.CompressFormat.JPEG
+                    ScreenshotFormat.WEBP -> Bitmap.CompressFormat.WEBP_LOSSY
+                }
             val clampedQuality = quality.coerceIn(MIN_QUALITY, MAX_QUALITY)
             val estimatedSize = bitmap.width * bitmap.height / JPEG_SIZE_ESTIMATE_DIVISOR
             val outputStream = ByteArrayOutputStream(estimatedSize)
-            val success = bitmap.compress(Bitmap.CompressFormat.JPEG, clampedQuality, outputStream)
-            check(success) { "Failed to compress bitmap to JPEG" }
+            val success = bitmap.compress(compression, clampedQuality, outputStream)
+            check(success) { "Failed to compress bitmap to ${format.name}" }
             return outputStream.toByteArray()
         }
 
@@ -104,6 +116,26 @@ class ScreenshotEncoder
                 height = bitmap.height,
             )
         }
+
+        fun bitmapToScreenshotData(
+            bitmap: Bitmap,
+            quality: Int,
+            format: ScreenshotFormat,
+        ): ScreenshotData =
+            when (format) {
+                ScreenshotFormat.JPEG -> {
+                    bitmapToScreenshotData(bitmap, quality)
+                }
+
+                ScreenshotFormat.WEBP -> {
+                    ScreenshotData(
+                        format = ScreenshotData.FORMAT_WEBP,
+                        data = encodeToBase64(encodeBitmap(bitmap, quality, format)),
+                        width = bitmap.width,
+                        height = bitmap.height,
+                    )
+                }
+            }
 
         /**
          * Resizes a [Bitmap] proportionally to fit within the specified dimensions.

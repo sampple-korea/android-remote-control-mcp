@@ -12,5 +12,16 @@ interface ScreenStateDiffStore {
     /** Atomically stores [rows] as the new baseline and returns the previous one, or null if none. */
     fun replace(rows: ScreenStateRows): ScreenStateRows?
 
+    fun storeForCaller(
+        caller: String,
+        id: String,
+        rows: ScreenStateRows,
+    )
+
+    fun getForCaller(
+        caller: String,
+        id: String,
+    ): ScreenStateRows?
+
     fun clear()
 }

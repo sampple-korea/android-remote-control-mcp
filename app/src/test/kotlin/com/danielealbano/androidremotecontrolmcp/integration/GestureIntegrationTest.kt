@@ -34,9 +34,11 @@ class GestureIntegrationTest {
             McpIntegrationTestHelper.withTestApplication(deps) { client, _ ->
                 val result =
                     client.callTool(
-                        name = "android_pinch",
+                        name = "android_gesture",
                         arguments =
                             mapOf(
+                                "type" to "pinch",
+                                "return_state" to "none",
                                 "center_x" to 540,
                                 "center_y" to 1200,
                                 "scale" to 2.0,
@@ -53,9 +55,11 @@ class GestureIntegrationTest {
             McpIntegrationTestHelper.withTestApplication { client, _ ->
                 val result =
                     client.callTool(
-                        name = "android_pinch",
+                        name = "android_gesture",
                         arguments =
                             mapOf(
+                                "type" to "pinch",
+                                "return_state" to "none",
                                 "center_x" to 540,
                                 "center_y" to 1200,
                                 "scale" to 0.0,

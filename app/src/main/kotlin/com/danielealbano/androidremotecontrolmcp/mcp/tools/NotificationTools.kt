@@ -485,19 +485,49 @@ fun registerNotificationTools(
     if (perms.isToolEnabled(NotificationListHandler.TOOL_NAME)) {
         NotificationListHandler(notificationProvider, privacyToolGate).register(registrar, toolNamePrefix)
     }
-    if (perms.isToolEnabled(NotificationOpenHandler.TOOL_NAME)) {
-        NotificationOpenHandler(notificationProvider).register(registrar, toolNamePrefix)
-    }
-    if (perms.isToolEnabled(NotificationDismissHandler.TOOL_NAME)) {
-        NotificationDismissHandler(notificationProvider).register(registrar, toolNamePrefix)
-    }
-    if (perms.isToolEnabled(NotificationSnoozeHandler.TOOL_NAME)) {
-        NotificationSnoozeHandler(notificationProvider).register(registrar, toolNamePrefix)
-    }
-    if (perms.isToolEnabled(NotificationActionHandler.TOOL_NAME)) {
-        NotificationActionHandler(notificationProvider).register(registrar, toolNamePrefix)
-    }
-    if (perms.isToolEnabled(NotificationReplyHandler.TOOL_NAME)) {
-        NotificationReplyHandler(notificationProvider, substitutor).register(registrar, toolNamePrefix)
+    val name = "notification_interact"
+    if (!perms.isToolEnabled(name)) return
+    val operations: Map<String, suspend (JsonObject?) -> CallToolResult> =
+        mapOf(
+            "open" to NotificationOpenHandler(notificationProvider)::execute,
+            "dismiss" to NotificationDismissHandler(notificationProvider)::execute,
+            "snooze" to NotificationSnoozeHandler(notificationProvider)::execute,
+            "action" to NotificationActionHandler(notificationProvider)::execute,
+            "reply" to NotificationReplyHandler(notificationProvider, substitutor)::execute,
+        )
+    registrar.addTool(
+        name,
+        "$toolNamePrefix$name",
+        "Interact with a notification using opaque IDs returned by notification_list.",
+        ToolSchema(
+            properties =
+                buildJsonObject {
+                    putJsonObject("action") {
+                        put("type", "string")
+                        put("description", "open, dismiss, snooze, action, or reply")
+                    }
+                    putJsonObject("notification_id") {
+                        put("type", "string")
+                        put("description", "For open, dismiss, or snooze")
+                    }
+                    putJsonObject("action_id") {
+                        put("type", "string")
+                        put("description", "For action or reply")
+                    }
+                    putJsonObject("duration_ms") {
+                        put("type", "integer")
+                        put("description", "For snooze only")
+                    }
+                    putJsonObject("text") {
+                        put("type", "string")
+                        put("description", "Reply text")
+                    }
+                },
+            required = listOf("action"),
+        ),
+    ) { request ->
+        val action = McpToolUtils.requireString(request.arguments, "action")
+        val execute = operations[action] ?: throw McpToolException.InvalidParams("Unknown notification action")
+        execute(request.arguments)
     }
 }

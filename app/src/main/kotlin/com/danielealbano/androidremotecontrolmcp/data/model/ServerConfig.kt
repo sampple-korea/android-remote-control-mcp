@@ -56,7 +56,7 @@ data class ServerConfig(
     val tunnelLocalPort: Int = DEFAULT_PORT,
     val bearerToken: String = "",
     val autoStartOnBoot: Boolean = false,
-    val toolCallIndicatorEnabled: Boolean = true,
+    val toolCallIndicatorEnabled: Boolean = false,
     val httpsEnabled: Boolean = false,
     val certificateSource: CertificateSource = CertificateSource.AUTO_GENERATED,
     val certificateHostname: String = DEFAULT_CERTIFICATE_HOSTNAME,
@@ -85,6 +85,9 @@ data class ServerConfig(
     val privacyModeConfig: PrivacyModeConfig = PrivacyModeConfig(),
     val hideFromRecents: Boolean = false,
     val shellConfig: ShellConfig = ShellConfig(),
+    val screenshotFormat: ScreenshotFormat = ScreenshotFormat.WEBP,
+    val screenshotResolution: ScreenshotResolution = ScreenshotResolution.MEDIUM,
+    val rootInputEnabled: Boolean = true,
 ) {
     /** The address the main listener binds to. */
     val bindHost: String

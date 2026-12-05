@@ -645,4 +645,26 @@
     <string name="calls_monitor_notify_missed">부재중 전화 알림</string>
     <string name="calls_monitor_notify_missed_description">받지 못한 전화가 있을 때 알립니다. 거절한 전화는 종료 이벤트로 보냅니다.</string>
     <string name="privacy_calls_disclosed">통화 도구는 SIM 이름, 통신사, 기기 자체 전화번호를 가리지 않고 반환합니다.</string>
+    <string name="config_root_input_label">루트 입력 사용</string>
+    <string name="config_root_input_description">이 앱에 루트 권한이 있으면 터치와 키 입력에 우선 사용합니다.</string>
+    <string name="settings_preset_all">전체</string>
+    <string name="settings_preset_core">핵심 UI</string>
+    <string name="settings_preset_daily">일상</string>
+    <string name="settings_preset_dev">개발·루트</string>
+    <string name="config_screenshot_format_label">스크린샷 형식</string>
+    <string name="config_screenshot_resolution_label">스크린샷 해상도</string>
+    <string name="config_screenshot_low">낮음 · 480 px</string>
+    <string name="config_screenshot_medium">중간 · 700 px</string>
+    <string name="config_screenshot_high">높음 · 1280 px</string>
+    <string name="mcp_tool_system_action">시스템 동작</string>
+    <string name="mcp_tool_gesture">제스처</string>
+    <string name="mcp_tool_wait">조건 대기</string>
+    <string name="mcp_tool_file_edit">파일 편집</string>
+    <string name="mcp_tool_notification_interact">알림 조작</string>
+    <string name="mcp_tool_transfer_file">파일 전송</string>
+    <string name="mcp_tool_install_apk">APK 설치</string>
+    <string name="mcp_tool_uninstall_app">앱 제거</string>
+    <string name="mcp_tool_reboot_device">기기 재시작</string>
+    <string name="mcp_tool_read_logcat">Logcat 읽기</string>
+    <string name="mcp_tool_param_vkbd">루트 가상 키보드</string>
 </resources>

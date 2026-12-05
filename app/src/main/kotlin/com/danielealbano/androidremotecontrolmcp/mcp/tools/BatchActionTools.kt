@@ -49,8 +49,15 @@ class BatchActionsHandler(
         val steps = parseSteps(arguments)
         validateAllowlist(steps)
         val continueOnError = McpToolUtils.optionalBoolean(arguments, PARAM_CONTINUE_ON_ERROR, false)
-        val returnScreenState = McpToolUtils.optionalBoolean(arguments, PARAM_RETURN_SCREEN_STATE, false)
+        return ActionStateResponder(toolHandlers, toolNamePrefix).execute(arguments, includeOnError = true) {
+            executeSteps(steps, continueOnError)
+        }
+    }
 
+    private suspend fun executeSteps(
+        steps: List<BatchStep>,
+        continueOnError: Boolean,
+    ): CallToolResult {
         val sections = mutableListOf<String>()
         var succeeded = 0
         var failures = 0
@@ -76,10 +83,6 @@ class BatchActionsHandler(
                 }
             }
         }
-        if (returnScreenState) {
-            sections += captureScreenStateSection()
-        }
-
         val summary =
             buildString {
                 append("batch: $succeeded/${steps.size} steps succeeded")
@@ -114,7 +117,13 @@ class BatchActionsHandler(
                     CallToolRequest(
                         CallToolRequestParams(
                             name = "$toolNamePrefix${step.toolName}",
-                            arguments = step.arguments,
+                            arguments =
+                                buildJsonObject {
+                                    step.arguments?.forEach { (key, value) ->
+                                        if (key != "screen_state_options") put(key, value)
+                                    }
+                                    put("return_state", "none")
+                                },
                         ),
                     ),
                 )
@@ -124,40 +133,6 @@ class BatchActionsHandler(
                 return StepOutcome(false, e.message ?: "unknown error")
             }
         return StepOutcome(result.isError != true, resultText(result))
-    }
-
-    /**
-     * The trailing fresh `get_screen_state` capture for `return_screen_state=true`, rendered as one
-     * section. A missing/disabled tool or a failed capture degrades to a note line — the batch
-     * outcome never depends on it. The capture's own untrusted-content warning is stripped: the
-     * batch result already carries it once at the top.
-     */
-    @Suppress("TooGenericExceptionCaught", "ReturnCount")
-    private suspend fun captureScreenStateSection(): String {
-        val header = "--- screen state (fresh ${GetScreenStateHandler.TOOL_NAME} capture)"
-        val handler =
-            toolHandlers.handlerFor(GetScreenStateHandler.TOOL_NAME)
-                ?: return "$header\nnote: ${GetScreenStateHandler.TOOL_NAME} is not available; no screen state returned"
-        val result =
-            try {
-                handler(
-                    CallToolRequest(
-                        CallToolRequestParams(
-                            name = "$toolNamePrefix${GetScreenStateHandler.TOOL_NAME}",
-                            arguments = buildJsonObject {},
-                        ),
-                    ),
-                )
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                return "$header\nnote: the screen state capture failed: ${e.message ?: "unknown error"}"
-            }
-        if (result.isError == true) {
-            return "$header\nnote: the screen state capture failed: ${resultText(result)}"
-        }
-        val text = resultText(result).removePrefix("${McpToolUtils.UNTRUSTED_CONTENT_WARNING}\n")
-        return "$header\n$text"
     }
 
     /** The text of a step result; non-text blocks (a step never returns any today) are noted, not dropped silently. */
@@ -263,11 +238,8 @@ class BatchActionsHandler(
                     "get_clipboard, the list_* tools), file, shell, camera, intent, notification " +
                     "and location tools cannot run in a batch, and batches cannot nest. Steps run " +
                     "in order and are NOT rolled back; the first failing step stops the batch " +
-                    "unless continue_on_error=true. At most $MAX_ACTIONS actions per call. A batch " +
-                    "does not return the screen state and never touches the get_screen_state diff " +
-                    "baseline: call ${toolNamePrefix}get_screen_state afterwards as usual, or set " +
-                    "return_screen_state=true to append one fresh capture at the end (which, like " +
-                    "a direct call, becomes the new diff baseline).",
+                    "unless continue_on_error=true. At most $MAX_ACTIONS actions. " +
+                    "Intermediate steps never capture state; set return_state for the single final state.",
             inputSchema =
                 ToolSchema(
                     properties = batchActionsProperties(),
@@ -293,35 +265,15 @@ class BatchActionsHandler(
          */
         internal val ALLOWED_TOOLS: Set<String> =
             setOf(
-                // Touch actions
                 "tap",
-                "long_press",
-                "double_tap",
-                "swipe",
+                "gesture",
                 "scroll",
-                // Gestures
-                "pinch",
-                "custom_gesture",
-                // Node actions
-                "click_node",
-                "long_click_node",
                 "perform_node_action",
-                "tap_node",
-                // Text input
                 "edit_text",
                 "press_key",
-                // System actions
-                "press_back",
-                "press_home",
-                "press_recents",
-                "open_notifications",
-                "open_quick_settings",
-                "dismiss_keyboard",
-                // Utilities (waits and clipboard set)
-                "wait_for_node",
-                "wait_for_idle",
+                "system_action",
+                "wait",
                 "set_clipboard",
-                // App management (launch only; close_app kills the process and stays out)
                 "open_app",
             )
     }
@@ -368,15 +320,8 @@ private fun batchActionsProperties(): JsonObject =
             )
             put("default", false)
         }
-        putJsonObject(BatchActionsHandler.PARAM_RETURN_SCREEN_STATE) {
-            put("type", "boolean")
-            put(
-                "description",
-                "Append a fresh get_screen_state capture (no diff) after the last step. " +
-                    "Off by default: prefer a separate get_screen_state call.",
-            )
-            put("default", false)
-        }
+        addActionStateProperties()
+        putJsonObject("snap") { put("type", "string") }
     }
 
 // ─────────────────────────────────────────────────────────────────────────────

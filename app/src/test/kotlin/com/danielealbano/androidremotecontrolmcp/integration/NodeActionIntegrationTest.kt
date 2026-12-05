@@ -136,8 +136,8 @@ class NodeActionIntegrationTest {
             McpIntegrationTestHelper.withTestApplication(deps) { client, _ ->
                 val result =
                     client.callTool(
-                        name = "android_click_node",
-                        arguments = mapOf("node_id" to "node_btn"),
+                        name = "android_tap",
+                        arguments = mapOf("type" to "normal", "return_state" to "none", "node_id" to "node_btn"),
                     )
                 assertNotEquals(true, result.isError)
                 assertTrue(result.content.isNotEmpty())
@@ -170,8 +170,15 @@ class NodeActionIntegrationTest {
             McpIntegrationTestHelper.withTestApplication(deps) { client, _ ->
                 val result =
                     client.callTool(
-                        name = "android_click_node",
-                        arguments = mapOf("by" to "text", "value" to "OK", "exact_match" to true),
+                        name = "android_tap",
+                        arguments =
+                            mapOf(
+                                "type" to "normal",
+                                "return_state" to "none",
+                                "by" to "text",
+                                "value" to "OK",
+                                "exact_match" to true,
+                            ),
                     )
                 assertNotEquals(true, result.isError)
                 assertTrue((result.content[0] as TextContent).text.contains("node_btn"))
@@ -190,8 +197,15 @@ class NodeActionIntegrationTest {
             McpIntegrationTestHelper.withTestApplication(deps) { client, _ ->
                 val result =
                     client.callTool(
-                        name = "android_click_node",
-                        arguments = mapOf("by" to "text", "value" to "OK", "exact_match" to true),
+                        name = "android_tap",
+                        arguments =
+                            mapOf(
+                                "type" to "normal",
+                                "return_state" to "none",
+                                "by" to "text",
+                                "value" to "OK",
+                                "exact_match" to true,
+                            ),
                     )
                 assertEquals(true, result.isError)
                 val text = (result.content[0] as TextContent).text
@@ -415,8 +429,8 @@ class NodeActionIntegrationTest {
             McpIntegrationTestHelper.withTestApplication(deps) { client, _ ->
                 val result =
                     client.callTool(
-                        name = "android_click_node",
-                        arguments = mapOf("node_id" to "node_xyz"),
+                        name = "android_tap",
+                        arguments = mapOf("type" to "normal", "return_state" to "none", "node_id" to "node_xyz"),
                     )
                 assertEquals(true, result.isError)
                 val text = (result.content[0] as TextContent).text
@@ -437,8 +451,14 @@ class NodeActionIntegrationTest {
             McpIntegrationTestHelper.withTestApplication(deps) { client, _ ->
                 val result =
                     client.callTool(
-                        name = "android_tap_node",
-                        arguments = mapOf("node_id" to "node_btn"),
+                        name = "android_tap",
+                        arguments =
+                            mapOf(
+                                "type" to "normal",
+                                "method" to "touch",
+                                "return_state" to "none",
+                                "node_id" to "node_btn",
+                            ),
                     )
                 assertNotEquals(true, result.isError)
                 val text = (result.content[0] as TextContent).text
@@ -459,8 +479,14 @@ class NodeActionIntegrationTest {
             McpIntegrationTestHelper.withTestApplication(deps) { client, _ ->
                 val result =
                     client.callTool(
-                        name = "android_tap_node",
-                        arguments = mapOf("node_id" to "node_xyz"),
+                        name = "android_tap",
+                        arguments =
+                            mapOf(
+                                "type" to "normal",
+                                "method" to "touch",
+                                "return_state" to "none",
+                                "node_id" to "node_xyz",
+                            ),
                     )
                 assertEquals(true, result.isError)
                 val text = (result.content[0] as TextContent).text
@@ -586,8 +612,13 @@ class NodeActionIntegrationTest {
                 McpIntegrationTestHelper.withTestApplication(deps) { client, _ ->
                     val result =
                         client.callTool(
-                            name = "android_click_node",
-                            arguments = mapOf("node_id" to "node_allow_w99"),
+                            name = "android_tap",
+                            arguments =
+                                mapOf(
+                                    "type" to "normal",
+                                    "return_state" to "none",
+                                    "node_id" to "node_allow_w99",
+                                ),
                         )
                     assertNotEquals(true, result.isError)
                     assertTrue(result.content.isNotEmpty())

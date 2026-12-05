@@ -10,7 +10,11 @@ import io.modelcontextprotocol.kotlin.sdk.server.Server
 import io.modelcontextprotocol.kotlin.sdk.types.CallToolResult
 import io.modelcontextprotocol.kotlin.sdk.types.ToolSchema
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.add
+import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
 import javax.inject.Inject
 
 /**
@@ -367,22 +371,41 @@ fun registerSystemActionTools(
     toolNamePrefix: String,
     perms: ToolPermissionsConfig,
 ) {
-    if (perms.isToolEnabled(PressBackHandler.TOOL_NAME)) {
-        PressBackHandler(actionExecutor, accessibilityServiceProvider).register(registrar, toolNamePrefix)
-    }
-    if (perms.isToolEnabled(PressHomeHandler.TOOL_NAME)) {
-        PressHomeHandler(actionExecutor, accessibilityServiceProvider).register(registrar, toolNamePrefix)
-    }
-    if (perms.isToolEnabled(PressRecentsHandler.TOOL_NAME)) {
-        PressRecentsHandler(actionExecutor, accessibilityServiceProvider).register(registrar, toolNamePrefix)
-    }
-    if (perms.isToolEnabled(OpenNotificationsHandler.TOOL_NAME)) {
-        OpenNotificationsHandler(actionExecutor, accessibilityServiceProvider).register(registrar, toolNamePrefix)
-    }
-    if (perms.isToolEnabled(OpenQuickSettingsHandler.TOOL_NAME)) {
-        OpenQuickSettingsHandler(actionExecutor, accessibilityServiceProvider).register(registrar, toolNamePrefix)
-    }
-    if (perms.isToolEnabled(DismissKeyboardHandler.TOOL_NAME)) {
-        DismissKeyboardHandler(actionExecutor, accessibilityServiceProvider).register(registrar, toolNamePrefix)
+    val toolName = "system_action"
+    if (!perms.isToolEnabled(toolName)) return
+    val operations: Map<String, suspend (JsonObject?) -> CallToolResult> =
+        mapOf(
+            "back" to PressBackHandler(actionExecutor, accessibilityServiceProvider)::execute,
+            "home" to PressHomeHandler(actionExecutor, accessibilityServiceProvider)::execute,
+            "recents" to PressRecentsHandler(actionExecutor, accessibilityServiceProvider)::execute,
+            "notifications" to OpenNotificationsHandler(actionExecutor, accessibilityServiceProvider)::execute,
+            "quick_settings" to OpenQuickSettingsHandler(actionExecutor, accessibilityServiceProvider)::execute,
+            "dismiss_keyboard" to DismissKeyboardHandler(actionExecutor, accessibilityServiceProvider)::execute,
+        )
+    val responder = ActionStateResponder(registrar, toolNamePrefix)
+    registrar.addTool(
+        toolName,
+        "$toolNamePrefix$toolName",
+        "Perform a system navigation action and optionally read the resulting screen.",
+        ToolSchema(
+            properties =
+                buildJsonObject {
+                    putJsonObject("action") {
+                        put("type", "string")
+                        put("enum", buildJsonArray { operations.keys.forEach { add(it) } })
+                    }
+                    putJsonObject("return_state") {
+                        put("type", "string")
+                        put("description", "diff (default), full, or none")
+                    }
+                    putJsonObject("snap") { put("type", "string") }
+                    putJsonObject("screen_state_options") { put("type", "object") }
+                },
+            required = listOf("action"),
+        ),
+    ) { request ->
+        val action = McpToolUtils.optionalString(request.arguments, "action", "")
+        val execute = operations[action] ?: throw McpToolException.InvalidParams("Unknown system action: $action")
+        responder.execute(request.arguments) { execute(request.arguments) }
     }
 }

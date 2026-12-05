@@ -56,6 +56,17 @@ class CompactTreeFormatterTest {
         children = children,
     )
 
+    @Test
+    fun `indexed row with no eligible index still has all columns`() {
+        val row = StringBuilder()
+        formatter.appendElementRow(row, makeNode(id = "ambiguous"), indexed = true)
+        val columns = row.toString().trimEnd().split(CompactTreeFormatter.COLUMN_SEPARATOR)
+        val headerColumns = CompactTreeFormatter.INDEXED_HEADER.split(CompactTreeFormatter.COLUMN_SEPARATOR)
+        assertEquals(headerColumns.size, columns.size)
+        assertEquals("-", columns[0])
+        assertEquals("ambiguous", columns[1])
+    }
+
     // ─────────────────────────────────────────────────────────────────────
     // format
     // ─────────────────────────────────────────────────────────────────────
@@ -64,39 +75,9 @@ class CompactTreeFormatterTest {
     @DisplayName("format")
     inner class FormatTests {
         @Test
-        @DisplayName("produces note line as first line")
-        fun producesNoteLineAsFirstLine() {
-            val tree = makeNode(text = "hello")
-            val output = formatter.format(tree, "com.example", ".Main", defaultScreenInfo)
-            val lines = output.lines()
-            assertEquals(CompactTreeFormatter.NOTE_LINE, lines[0])
-        }
-
-        @Test
-        @DisplayName("produces custom elements note as second line")
-        fun producesCustomElementsNoteAsSecondLine() {
-            val tree = makeNode(text = "hello")
-            val output = formatter.format(tree, "com.example", ".Main", defaultScreenInfo)
-            val lines = output.lines()
-            assertEquals(CompactTreeFormatter.NOTE_LINE_CUSTOM_ELEMENTS, lines[1])
-        }
-
-        @Test
-        @DisplayName("produces flags legend note as third line")
-        fun producesFlagsLegendNoteAsThirdLine() {
-            val tree = makeNode(text = "hello")
-            val output = formatter.format(tree, "com.example", ".Main", defaultScreenInfo)
-            val lines = output.lines()
-            assertEquals(CompactTreeFormatter.NOTE_LINE_FLAGS_LEGEND, lines[2])
-        }
-
-        @Test
-        @DisplayName("produces offscreen hint note as fourth line")
-        fun producesOffscreenHintNoteAsFourthLine() {
-            val tree = makeNode(text = "hello")
-            val output = formatter.format(tree, "com.example", ".Main", defaultScreenInfo)
-            val lines = output.lines()
-            assertEquals(CompactTreeFormatter.NOTE_LINE_OFFSCREEN_HINT, lines[3])
+        fun `compact output does not repeat its legend`() {
+            val output = formatter.format(makeNode(text = "hello"), "com.example", ".Main", defaultScreenInfo)
+            assertFalse(output.lineSequence().any { it.startsWith("note:") })
         }
 
         @Test
@@ -105,8 +86,8 @@ class CompactTreeFormatterTest {
             val tree = makeNode(text = "hello")
             val output = formatter.format(tree, "com.example.app", ".MainActivity", defaultScreenInfo)
             val lines = output.lines()
-            assertEquals("app:com.example.app activity:.MainActivity", lines[4])
-            assertEquals("screen:1080x2400 density:420 orientation:portrait", lines[5])
+            assertEquals("app:com.example.app activity:.MainActivity", lines[0])
+            assertEquals("screen:1080x2400 density:420 orientation:portrait", lines[1])
         }
 
         @Test
@@ -115,7 +96,7 @@ class CompactTreeFormatterTest {
             val tree = makeNode(text = "hello")
             val output = formatter.format(tree, "com.example", ".Main", defaultScreenInfo)
             val lines = output.lines()
-            assertEquals("node_id\tclass\ttext\tdesc\tres_id\tbounds\tflags", lines[6])
+            assertEquals("node_id\tclass\ttext\tdesc\tres_id\tbounds\tflags", lines[2])
         }
 
         @Test
@@ -134,8 +115,8 @@ class CompactTreeFormatterTest {
                 )
             val output = formatter.format(tree, "com.example", ".Main", defaultScreenInfo)
             val lines = output.lines()
-            // Data rows start at line 7 (0-indexed)
-            assertEquals("node_btn\tButton\tOK\t-\tbtn_ok\t100,200,300,260\ton,clk,ena", lines[7])
+            // Data rows start at line 3 (0-indexed)
+            assertEquals("node_btn\tButton\tOK\t-\tbtn_ok\t100,200,300,260\tclk", lines[3])
         }
 
         @Test
@@ -603,7 +584,7 @@ class CompactTreeFormatterTest {
                     editable = true,
                     enabled = true,
                 )
-            assertEquals("on,clk,lclk,foc,scr,edt,ena", formatter.buildFlags(node))
+            assertEquals("clk,lclk,foc,scr,edt", formatter.buildFlags(node))
         }
 
         @Test
@@ -617,7 +598,7 @@ class CompactTreeFormatterTest {
                     enabled = true,
                     isPassword = true,
                 )
-            assertEquals("on,foc,edt,ena,pwd", formatter.buildFlags(node))
+            assertEquals("foc,edt,pwd", formatter.buildFlags(node))
         }
 
         @Test
@@ -629,7 +610,7 @@ class CompactTreeFormatterTest {
                     editable = true,
                     enabled = true,
                 )
-            assertEquals("on,edt,ena", formatter.buildFlags(node))
+            assertEquals("edt", formatter.buildFlags(node))
         }
 
         @Test
@@ -641,13 +622,13 @@ class CompactTreeFormatterTest {
                     clickable = true,
                     enabled = true,
                 )
-            assertEquals("on,clk,ena", formatter.buildFlags(node))
+            assertEquals("clk", formatter.buildFlags(node))
         }
 
         @Test
-        @DisplayName("returns off when no flags set except visibility")
+        @DisplayName("returns off and dis for offscreen disabled nodes")
         fun returnsOffWhenNoFlagsSet() {
-            assertEquals("off", formatter.buildFlags(makeNode()))
+            assertEquals("off,dis", formatter.buildFlags(makeNode()))
         }
 
         @Test
@@ -659,26 +640,26 @@ class CompactTreeFormatterTest {
                     clickable = true,
                     enabled = true,
                 )
-            assertEquals("off,clk,ena", formatter.buildFlags(node))
+            assertEquals("off,clk", formatter.buildFlags(node))
         }
 
         @Test
-        @DisplayName("on is always first flag")
-        fun onIsAlwaysFirstFlag() {
+        @DisplayName("visibility and enabled state are implicit")
+        fun visibleAndEnabledAreImplicit() {
             val node =
                 makeNode(
                     visible = true,
                     enabled = true,
                 )
             val flags = formatter.buildFlags(node)
-            assertTrue(flags.startsWith("on,") || flags == "on")
+            assertEquals("-", flags)
         }
 
         @Test
-        @DisplayName("returns only on when visible and no other flags set")
-        fun returnsOnlyOnWhenVisibleAndNoOtherFlags() {
+        @DisplayName("returns dis for disabled visible nodes without capabilities")
+        fun returnsDisabledFlagForDisabledVisibleNodes() {
             val node = makeNode(visible = true)
-            assertEquals("on", formatter.buildFlags(node))
+            assertEquals("dis", formatter.buildFlags(node))
         }
 
         @Test
@@ -694,7 +675,7 @@ class CompactTreeFormatterTest {
                     editable = true,
                     enabled = true,
                 )
-            assertEquals("off,clk,lclk,foc,scr,edt,ena", formatter.buildFlags(node))
+            assertEquals("off,clk,lclk,foc,scr,edt", formatter.buildFlags(node))
         }
     }
 

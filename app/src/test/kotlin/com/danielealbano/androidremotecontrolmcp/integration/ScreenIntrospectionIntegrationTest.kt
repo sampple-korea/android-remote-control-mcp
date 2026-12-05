@@ -5,12 +5,11 @@ package com.danielealbano.androidremotecontrolmcp.integration
 import android.graphics.Bitmap
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
-import com.danielealbano.androidremotecontrolmcp.data.model.ScreenshotData
+import com.danielealbano.androidremotecontrolmcp.data.model.ScreenshotFormat
 import com.danielealbano.androidremotecontrolmcp.services.accessibility.AccessibilityNodeData
 import com.danielealbano.androidremotecontrolmcp.services.accessibility.BoundsData
 import com.danielealbano.androidremotecontrolmcp.services.accessibility.PaginationTestTrees
 import com.danielealbano.androidremotecontrolmcp.services.accessibility.ScreenInfo
-import com.danielealbano.androidremotecontrolmcp.services.screencapture.ScreenCaptureProvider
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -96,10 +95,6 @@ class ScreenIntrospectionIntegrationTest {
                 assertEquals(1, result.content.size)
 
                 val textContent = (result.content[0] as TextContent).text
-                assertTrue(textContent.contains("note:structural-only nodes are omitted from the tree"))
-                assertTrue(textContent.contains("note:certain elements are custom and will not be properly reported"))
-                assertTrue(textContent.contains("note:flags: on=onscreen off=offscreen"))
-                assertTrue(textContent.contains("note:offscreen items require scroll (mode=until) before interaction"))
                 assertTrue(textContent.contains("screen:1080x2400 density:420 orientation:portrait"))
                 // Multi-window format: per-window header instead of global app line
                 assertTrue(textContent.contains("--- window:0 type:APPLICATION"))
@@ -107,8 +102,8 @@ class ScreenIntrospectionIntegrationTest {
                 assertTrue(textContent.contains("activity:.MainActivity"))
                 assertTrue(textContent.contains("node_id\tclass\ttext\tdesc\tres_id\tbounds\tflags"))
                 assertTrue(textContent.contains("node_btn"))
-                assertTrue(textContent.contains("on,clk,ena"))
-                assertTrue(textContent.contains("hierarchy:"))
+                assertTrue(textContent.contains("\tclk"))
+                assertFalse(textContent.contains("hierarchy:"))
                 // Negative assertions: ensure old single-char flag format is gone
                 assertFalse(textContent.contains("\tvcn"))
                 assertFalse(textContent.contains("\tvclfsen"))
@@ -124,22 +119,24 @@ class ScreenIntrospectionIntegrationTest {
             deps.setupReadyService()
             every { deps.screenCaptureProvider.isScreenCaptureAvailable() } returns true
 
-            // Mock captureScreenshotBitmap to return a relaxed mock Bitmap
+            // Mock captureRawBitmap to return a relaxed mock Bitmap
             val mockBitmap = mockk<Bitmap>(relaxed = true)
             coEvery {
-                deps.screenCaptureProvider.captureScreenshotBitmap(any(), any())
+                deps.screenCaptureProvider.captureRawBitmap()
             } returns Result.success(mockBitmap)
+            every { deps.screenshotEncoder.resizeBitmapProportional(mockBitmap, 700, 700) } returns mockBitmap
 
             // Mock annotator to return the same mock bitmap (no Android Canvas needed)
             val annotatedMockBitmap = mockk<Bitmap>(relaxed = true)
             every {
-                deps.screenshotAnnotator.annotate(any(), any(), any(), any())
+                deps.screenshotAnnotator.annotate(any(), any(), any(), any(), any())
             } returns annotatedMockBitmap
 
             // Mock encoder to return known ScreenshotData
             every {
-                deps.screenshotEncoder.bitmapToScreenshotData(any(), any())
-            } returns ScreenshotData(data = "dGVzdA==", width = 700, height = 500)
+                deps.screenshotEncoder.encodeBitmap(any(), any(), any())
+            } returns "test".encodeToByteArray()
+            every { deps.screenshotEncoder.encodeToBase64(any()) } returns "dGVzdA=="
 
             McpIntegrationTestHelper.withTestApplication(deps) { client, _ ->
                 val result =
@@ -151,31 +148,24 @@ class ScreenIntrospectionIntegrationTest {
                 assertEquals(2, result.content.size)
 
                 val textContent = (result.content[0] as TextContent).text
-                assertTrue(textContent.contains("note:"))
-                assertTrue(textContent.contains("note:flags:"))
-                assertTrue(textContent.contains("note:offscreen items"))
                 assertTrue(textContent.contains("--- window:0 type:APPLICATION"))
 
                 val imageContent = result.content[1] as ImageContent
-                assertEquals("image/jpeg", imageContent.mimeType)
+                assertEquals("image/webp", imageContent.mimeType)
                 assertEquals("dGVzdA==", imageContent.data)
             }
 
             // Verify the annotated bitmap (not the resized bitmap) is encoded with the correct quality
             verify {
-                deps.screenshotEncoder.bitmapToScreenshotData(
+                deps.screenshotEncoder.encodeBitmap(
                     annotatedMockBitmap,
-                    ScreenCaptureProvider.DEFAULT_QUALITY,
+                    ScreenshotFormat.WEBP.defaultQuality,
+                    ScreenshotFormat.WEBP,
                 )
             }
             // Verify annotate received the resized bitmap (not some other bitmap)
             verify {
-                deps.screenshotAnnotator.annotate(
-                    mockBitmap,
-                    any(),
-                    1080,
-                    2400,
-                )
+                deps.screenshotAnnotator.annotate(mockBitmap, any(), 1080, 2400, any())
             }
         }
 
@@ -187,11 +177,13 @@ class ScreenIntrospectionIntegrationTest {
             every { deps.screenCaptureProvider.isScreenCaptureAvailable() } returns true
             val mockBitmap = mockk<Bitmap>(relaxed = true)
             coEvery {
-                deps.screenCaptureProvider.captureScreenshotBitmap(any(), any())
+                deps.screenCaptureProvider.captureRawBitmap()
             } returns Result.success(mockBitmap)
+            every { deps.screenshotEncoder.resizeBitmapProportional(mockBitmap, 700, 700) } returns mockBitmap
             every {
-                deps.screenshotEncoder.bitmapToScreenshotData(any(), any())
-            } returns ScreenshotData(data = "dGVzdA==", width = 700, height = 500)
+                deps.screenshotEncoder.encodeBitmap(any(), any(), any())
+            } returns "test".encodeToByteArray()
+            every { deps.screenshotEncoder.encodeToBase64(any()) } returns "dGVzdA=="
 
             McpIntegrationTestHelper.withTestApplication(deps) { client, _ ->
                 val result =
@@ -203,8 +195,14 @@ class ScreenIntrospectionIntegrationTest {
                 assertEquals(2, result.content.size)
             }
 
-            verify(exactly = 0) { deps.screenshotAnnotator.annotate(any(), any(), any(), any()) }
-            verify { deps.screenshotEncoder.bitmapToScreenshotData(mockBitmap, ScreenCaptureProvider.DEFAULT_QUALITY) }
+            verify(exactly = 0) { deps.screenshotAnnotator.annotate(any(), any(), any(), any(), any()) }
+            verify {
+                deps.screenshotEncoder.encodeBitmap(
+                    mockBitmap,
+                    ScreenshotFormat.WEBP.defaultQuality,
+                    ScreenshotFormat.WEBP,
+                )
+            }
         }
 
     @Test
@@ -296,7 +294,7 @@ class ScreenIntrospectionIntegrationTest {
                 assertTrue(result.content[0] is TextContent)
 
                 coVerify(exactly = 0) {
-                    deps.screenCaptureProvider.captureScreenshotBitmap(any(), any())
+                    deps.screenCaptureProvider.captureRawBitmap()
                 }
             }
         }
@@ -328,12 +326,13 @@ class ScreenIntrospectionIntegrationTest {
 
             val mockBitmap = mockk<Bitmap>(relaxed = true)
             coEvery {
-                deps.screenCaptureProvider.captureScreenshotBitmap(any(), any())
+                deps.screenCaptureProvider.captureRawBitmap()
             } returns Result.success(mockBitmap)
+            every { deps.screenshotEncoder.resizeBitmapProportional(mockBitmap, 700, 700) } returns mockBitmap
 
             // Simulate annotation failure
             every {
-                deps.screenshotAnnotator.annotate(any(), any(), any(), any())
+                deps.screenshotAnnotator.annotate(any(), any(), any(), any(), any())
             } throws RuntimeException("Canvas error")
 
             McpIntegrationTestHelper.withTestApplication(deps) { client, _ ->
@@ -364,12 +363,13 @@ class ScreenIntrospectionIntegrationTest {
 
             val mockBitmap = mockk<Bitmap>(relaxed = true)
             coEvery {
-                deps.screenCaptureProvider.captureScreenshotBitmap(any(), any())
+                deps.screenCaptureProvider.captureRawBitmap()
             } returns Result.success(mockBitmap)
+            every { deps.screenshotEncoder.resizeBitmapProportional(mockBitmap, 700, 700) } returns mockBitmap
 
             // Simulate an encoding failure of the plain screenshot
             every {
-                deps.screenshotEncoder.bitmapToScreenshotData(any(), any())
+                deps.screenshotEncoder.encodeBitmap(any(), any(), any())
             } throws RuntimeException("JPEG writer error")
 
             McpIntegrationTestHelper.withTestApplication(deps) { client, _ ->
@@ -386,7 +386,7 @@ class ScreenIntrospectionIntegrationTest {
                 assertFalse(errorText.contains("JPEG writer error"), errorText)
             }
 
-            verify(exactly = 0) { deps.screenshotAnnotator.annotate(any(), any(), any(), any()) }
+            verify(exactly = 0) { deps.screenshotAnnotator.annotate(any(), any(), any(), any(), any()) }
             // The captured bitmap is still recycled via the finally block
             verify { mockBitmap.recycle() }
         }

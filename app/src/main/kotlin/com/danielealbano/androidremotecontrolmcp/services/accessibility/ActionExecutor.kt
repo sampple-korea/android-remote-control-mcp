@@ -59,11 +59,13 @@ interface ActionExecutor {
     suspend fun clickNode(
         nodeId: String,
         windows: List<WindowData>,
+        accessibilityOnly: Boolean = false,
     ): Result<Unit>
 
     suspend fun longClickNode(
         nodeId: String,
         windows: List<WindowData>,
+        accessibilityOnly: Boolean = false,
     ): Result<Unit>
 
     /**

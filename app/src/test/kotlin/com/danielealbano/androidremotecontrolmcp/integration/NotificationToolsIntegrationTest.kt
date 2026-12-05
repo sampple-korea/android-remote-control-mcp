@@ -154,8 +154,8 @@ class NotificationToolsIntegrationTest {
             McpIntegrationTestHelper.withTestApplication(deps) { client, _ ->
                 val result =
                     client.callTool(
-                        name = "android_notification_open",
-                        arguments = mapOf("notification_id" to "aabbcc01"),
+                        name = "android_notification_interact",
+                        arguments = mapOf("action" to "open", "notification_id" to "aabbcc01"),
                     )
                 assertNotEquals(true, result.isError)
                 val text = (result.content[0] as TextContent).text
@@ -175,8 +175,8 @@ class NotificationToolsIntegrationTest {
             McpIntegrationTestHelper.withTestApplication(deps) { client, _ ->
                 val result =
                     client.callTool(
-                        name = "android_notification_open",
-                        arguments = mapOf("notification_id" to "deadbeef"),
+                        name = "android_notification_interact",
+                        arguments = mapOf("action" to "open", "notification_id" to "deadbeef"),
                     )
                 assertEquals(true, result.isError)
                 val text = (result.content[0] as TextContent).text
@@ -193,8 +193,8 @@ class NotificationToolsIntegrationTest {
             McpIntegrationTestHelper.withTestApplication(deps) { client, _ ->
                 val result =
                     client.callTool(
-                        name = "android_notification_open",
-                        arguments = mapOf("notification_id" to "aabbcc01"),
+                        name = "android_notification_interact",
+                        arguments = mapOf("action" to "open", "notification_id" to "aabbcc01"),
                     )
                 assertEquals(true, result.isError)
                 val text = (result.content[0] as TextContent).text
@@ -214,8 +214,8 @@ class NotificationToolsIntegrationTest {
             McpIntegrationTestHelper.withTestApplication(deps) { client, _ ->
                 val result =
                     client.callTool(
-                        name = "android_notification_open",
-                        arguments = mapOf("notification_id" to "aabbcc01"),
+                        name = "android_notification_interact",
+                        arguments = mapOf("action" to "open", "notification_id" to "aabbcc01"),
                     )
                 assertEquals(true, result.isError)
                 val text = (result.content[0] as TextContent).text
@@ -235,8 +235,8 @@ class NotificationToolsIntegrationTest {
             McpIntegrationTestHelper.withTestApplication(deps) { client, _ ->
                 val result =
                     client.callTool(
-                        name = "android_notification_dismiss",
-                        arguments = mapOf("notification_id" to "aabbcc01"),
+                        name = "android_notification_interact",
+                        arguments = mapOf("action" to "dismiss", "notification_id" to "aabbcc01"),
                     )
                 assertNotEquals(true, result.isError)
                 val text = (result.content[0] as TextContent).text
@@ -256,8 +256,8 @@ class NotificationToolsIntegrationTest {
             McpIntegrationTestHelper.withTestApplication(deps) { client, _ ->
                 val result =
                     client.callTool(
-                        name = "android_notification_dismiss",
-                        arguments = mapOf("notification_id" to "deadbeef"),
+                        name = "android_notification_interact",
+                        arguments = mapOf("action" to "dismiss", "notification_id" to "deadbeef"),
                     )
                 assertEquals(true, result.isError)
                 val text = (result.content[0] as TextContent).text
@@ -277,9 +277,10 @@ class NotificationToolsIntegrationTest {
             McpIntegrationTestHelper.withTestApplication(deps) { client, _ ->
                 val result =
                     client.callTool(
-                        name = "android_notification_snooze",
+                        name = "android_notification_interact",
                         arguments =
                             mapOf(
+                                "action" to "snooze",
                                 "notification_id" to "aabbcc01",
                                 "duration_ms" to 60000,
                             ),
@@ -299,8 +300,8 @@ class NotificationToolsIntegrationTest {
             McpIntegrationTestHelper.withTestApplication(deps) { client, _ ->
                 val result =
                     client.callTool(
-                        name = "android_notification_snooze",
-                        arguments = mapOf("notification_id" to "aabbcc01"),
+                        name = "android_notification_interact",
+                        arguments = mapOf("action" to "snooze", "notification_id" to "aabbcc01"),
                     )
                 assertEquals(true, result.isError)
                 val text = (result.content[0] as TextContent).text
@@ -317,9 +318,10 @@ class NotificationToolsIntegrationTest {
             McpIntegrationTestHelper.withTestApplication(deps) { client, _ ->
                 val result =
                     client.callTool(
-                        name = "android_notification_snooze",
+                        name = "android_notification_interact",
                         arguments =
                             mapOf(
+                                "action" to "snooze",
                                 "notification_id" to "aabbcc01",
                                 "duration_ms" to 0,
                             ),
@@ -342,8 +344,8 @@ class NotificationToolsIntegrationTest {
             McpIntegrationTestHelper.withTestApplication(deps) { client, _ ->
                 val result =
                     client.callTool(
-                        name = "android_notification_action",
-                        arguments = mapOf("action_id" to "11223344"),
+                        name = "android_notification_interact",
+                        arguments = mapOf("action" to "action", "action_id" to "11223344"),
                     )
                 assertNotEquals(true, result.isError)
                 val text = (result.content[0] as TextContent).text
@@ -363,8 +365,8 @@ class NotificationToolsIntegrationTest {
             McpIntegrationTestHelper.withTestApplication(deps) { client, _ ->
                 val result =
                     client.callTool(
-                        name = "android_notification_action",
-                        arguments = mapOf("action_id" to "deadbeef"),
+                        name = "android_notification_interact",
+                        arguments = mapOf("action" to "action", "action_id" to "deadbeef"),
                     )
                 assertEquals(true, result.isError)
                 val text = (result.content[0] as TextContent).text
@@ -384,9 +386,10 @@ class NotificationToolsIntegrationTest {
             McpIntegrationTestHelper.withTestApplication(deps) { client, _ ->
                 val result =
                     client.callTool(
-                        name = "android_notification_reply",
+                        name = "android_notification_interact",
                         arguments =
                             mapOf(
+                                "action" to "reply",
                                 "action_id" to "11223344",
                                 "text" to "Hello",
                             ),
@@ -409,9 +412,10 @@ class NotificationToolsIntegrationTest {
             McpIntegrationTestHelper.withTestApplication(deps) { client, _ ->
                 val result =
                     client.callTool(
-                        name = "android_notification_reply",
+                        name = "android_notification_interact",
                         arguments =
                             mapOf(
+                                "action" to "reply",
                                 "action_id" to "11223344",
                                 "text" to "Hello",
                             ),

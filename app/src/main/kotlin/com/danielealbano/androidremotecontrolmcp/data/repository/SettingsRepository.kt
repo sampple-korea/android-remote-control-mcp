@@ -8,6 +8,8 @@ import com.danielealbano.androidremotecontrolmcp.data.model.CloudflareTunnelMode
 import com.danielealbano.androidremotecontrolmcp.data.model.PlaceholderFormat
 import com.danielealbano.androidremotecontrolmcp.data.model.PrivacyModeConfig
 import com.danielealbano.androidremotecontrolmcp.data.model.RedactionMode
+import com.danielealbano.androidremotecontrolmcp.data.model.ScreenshotFormat
+import com.danielealbano.androidremotecontrolmcp.data.model.ScreenshotResolution
 import com.danielealbano.androidremotecontrolmcp.data.model.ServerConfig
 import com.danielealbano.androidremotecontrolmcp.data.model.StorageLocation
 import com.danielealbano.androidremotecontrolmcp.data.model.ToolPermissionsConfig
@@ -132,6 +134,12 @@ interface SettingsRepository :
 
     /** Enables or disables the on-device MCP tool-call activity indicator. */
     suspend fun updateToolCallIndicatorEnabled(enabled: Boolean)
+
+    suspend fun updateScreenshotFormat(format: ScreenshotFormat)
+
+    suspend fun updateScreenshotResolution(resolution: ScreenshotResolution)
+
+    suspend fun updateRootInputEnabled(enabled: Boolean)
 
     /**
      * Observes the persisted server-running intent flag (`true` after ACTION_START, `false` after

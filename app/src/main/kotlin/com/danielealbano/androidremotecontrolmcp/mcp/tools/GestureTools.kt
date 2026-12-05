@@ -406,8 +406,48 @@ fun registerGestureTools(
     toolNamePrefix: String,
     perms: ToolPermissionsConfig,
 ) {
-    if (perms.isToolEnabled(PinchTool.TOOL_NAME)) PinchTool(actionExecutor).register(registrar, toolNamePrefix)
-    if (perms.isToolEnabled(CustomGestureTool.TOOL_NAME)) {
-        CustomGestureTool(actionExecutor).register(registrar, toolNamePrefix)
+    val toolName = "gesture"
+    if (!perms.isToolEnabled(toolName)) return
+    val responder = ActionStateResponder(registrar, toolNamePrefix)
+    val swipe = SwipeTool(actionExecutor)
+    val pinch = PinchTool(actionExecutor)
+    val custom = CustomGestureTool(actionExecutor)
+    registrar.addTool(
+        toolName,
+        "$toolNamePrefix$toolName",
+        "Perform a swipe, pinch, or custom multi-path gesture in device pixels.",
+        ToolSchema(properties = gestureProperties(), required = listOf("type")),
+    ) { request ->
+        val args = request.arguments
+        val execute: suspend (JsonObject?) -> CallToolResult =
+            when (McpToolUtils.optionalString(args, "type", "")) {
+                "swipe" -> swipe::execute
+                "pinch" -> pinch::execute
+                "custom" -> custom::execute
+                else -> throw McpToolException.InvalidParams("gesture type must be swipe, pinch, or custom")
+            }
+        responder.execute(args) { execute(args) }
     }
 }
+
+private fun gestureProperties(): JsonObject =
+    buildJsonObject {
+        putJsonObject("type") {
+            put("type", "string")
+            put("description", "swipe: x1,y1,x2,y2; pinch: center_x,center_y,scale; custom: paths")
+        }
+        for (name in listOf("x1", "y1", "x2", "y2", "center_x", "center_y", "scale")) {
+            putJsonObject(name) { put("type", "number") }
+        }
+        putJsonObject("duration") { put("type", "integer") }
+        putJsonObject("paths") {
+            put("type", "array")
+            put("description", "Array of paths; each path is an array of {x, y, time} points.")
+        }
+        putJsonObject("return_state") {
+            put("type", "string")
+            put("description", "diff (default), full, or none")
+        }
+        putJsonObject("snap") { put("type", "string") }
+        putJsonObject("screen_state_options") { put("type", "object") }
+    }

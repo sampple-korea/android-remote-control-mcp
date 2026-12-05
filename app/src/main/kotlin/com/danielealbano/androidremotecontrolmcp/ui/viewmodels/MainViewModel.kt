@@ -11,10 +11,13 @@ import com.danielealbano.androidremotecontrolmcp.data.model.BindingAddress
 import com.danielealbano.androidremotecontrolmcp.data.model.CertificateSource
 import com.danielealbano.androidremotecontrolmcp.data.model.ChannelConnectionStatus
 import com.danielealbano.androidremotecontrolmcp.data.model.CloudflareTunnelMode
+import com.danielealbano.androidremotecontrolmcp.data.model.ScreenshotFormat
+import com.danielealbano.androidremotecontrolmcp.data.model.ScreenshotResolution
 import com.danielealbano.androidremotecontrolmcp.data.model.ServerConfig
 import com.danielealbano.androidremotecontrolmcp.data.model.ServerStatus
 import com.danielealbano.androidremotecontrolmcp.data.model.StorageLocation
 import com.danielealbano.androidremotecontrolmcp.data.model.ToolPermissionsConfig
+import com.danielealbano.androidremotecontrolmcp.data.model.ToolPreset
 import com.danielealbano.androidremotecontrolmcp.data.model.TunnelProviderType
 import com.danielealbano.androidremotecontrolmcp.data.model.TunnelStatus
 import com.danielealbano.androidremotecontrolmcp.data.repository.SettingsRepository
@@ -291,6 +294,29 @@ class MainViewModel
             viewModelScope.launch(ioDispatcher) {
                 settingsRepository.updateHideFromRecents(enabled)
             }
+        }
+
+        fun updateScreenshotFormat(format: ScreenshotFormat) {
+            viewModelScope.launch { settingsRepository.updateScreenshotFormat(format) }
+        }
+
+        fun updateScreenshotResolution(resolution: ScreenshotResolution) {
+            viewModelScope.launch { settingsRepository.updateScreenshotResolution(resolution) }
+        }
+
+        fun applyToolPreset(
+            preset: ToolPreset,
+            toolNames: Set<String>,
+        ) {
+            viewModelScope.launch {
+                val current = settingsRepository.getServerConfig().toolPermissionsConfig
+                val disabled = (current.disabledTools - toolNames) + preset.disabledTools(toolNames)
+                settingsRepository.updateToolPermissionsConfig(current.copy(disabledTools = disabled))
+            }
+        }
+
+        fun updateRootInputEnabled(enabled: Boolean) {
+            viewModelScope.launch { settingsRepository.updateRootInputEnabled(enabled) }
         }
 
         fun updateToolCallIndicatorEnabled(enabled: Boolean) {

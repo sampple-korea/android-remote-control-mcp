@@ -51,7 +51,13 @@ class McpAccessibilityService : AccessibilityService() {
 
     private var cacheInvalidationDebouncer: CacheInvalidationDebouncer? = null
 
-    private var toolCallIndicatorView: View? = null
+    @Volatile
+    private var toolCallIndicatorView: TextView? = null
+
+    @Volatile
+    private var toolCallIndicatorRequested = false
+
+    private var toolCallIndicatorCaptureDepth = 0
 
     /** One pacer per service connection: the platform's interval is tracked per accessibility service connection. */
     private val screenshotPacer = ScreenshotPacer(SystemClock::uptimeMillis)
@@ -81,8 +87,21 @@ class McpAccessibilityService : AccessibilityService() {
         Log.i(TAG, "Accessibility service connected")
     }
 
+    @Volatile
+    internal var lastUiEventElapsedMs: Long = 0L
+        private set
+
+    @Volatile
+    internal var uiStructureVersion: Long = 0L
+        private set
+
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null) return
+        if (triggersCacheInvalidation(event.eventType)) uiStructureVersion++
+        val contentChanged = event.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
+        if (triggersCacheInvalidation(event.eventType) || contentChanged) {
+            lastUiEventElapsedMs = SystemClock.elapsedRealtime()
+        }
 
         when (event.eventType) {
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> {
@@ -251,10 +270,12 @@ class McpAccessibilityService : AccessibilityService() {
     }
 
     private fun showToolCallIndicatorInternal(toolName: String) {
-        val windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
-        val textView = (toolCallIndicatorView as? TextView) ?: createToolCallIndicatorView()
+        toolCallIndicatorRequested = true
+        val textView = toolCallIndicatorView ?: createToolCallIndicatorView()
         textView.text = "MCP controlling · ${formatToolName(toolName)}"
+        textView.visibility = if (toolCallIndicatorCaptureDepth == 0) View.VISIBLE else View.INVISIBLE
         if (toolCallIndicatorView == null) {
+            val windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
             runCatching {
                 windowManager.addView(textView, createToolCallIndicatorLayoutParams())
                 toolCallIndicatorView = textView
@@ -262,7 +283,25 @@ class McpAccessibilityService : AccessibilityService() {
         }
     }
 
+    internal fun isToolCallIndicatorActive(): Boolean = toolCallIndicatorRequested && toolCallIndicatorView != null
+
+    internal fun temporarilyHideToolCallIndicator(): Boolean {
+        val view = toolCallIndicatorView?.takeIf { toolCallIndicatorRequested } ?: return false
+        toolCallIndicatorCaptureDepth++
+        view.visibility = View.INVISIBLE
+        return true
+    }
+
+    internal fun restoreToolCallIndicator() {
+        toolCallIndicatorCaptureDepth = (toolCallIndicatorCaptureDepth - 1).coerceAtLeast(0)
+        if (toolCallIndicatorCaptureDepth == 0 && toolCallIndicatorRequested) {
+            toolCallIndicatorView?.visibility = View.VISIBLE
+        }
+    }
+
     private fun removeToolCallIndicator() {
+        toolCallIndicatorRequested = false
+        toolCallIndicatorCaptureDepth = 0
         val view = toolCallIndicatorView ?: return
         toolCallIndicatorView = null
         val windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
@@ -443,7 +482,8 @@ class McpAccessibilityService : AccessibilityService() {
             val service = instance ?: return
             Handler(Looper.getMainLooper()).post {
                 if (instance === service) {
-                    service.removeToolCallIndicator()
+                    service.toolCallIndicatorRequested = false
+                    service.toolCallIndicatorView?.visibility = View.GONE
                 }
             }
         }

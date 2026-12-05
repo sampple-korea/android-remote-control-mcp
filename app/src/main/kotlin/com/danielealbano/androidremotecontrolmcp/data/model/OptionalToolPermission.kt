@@ -22,8 +22,6 @@ object OptionalToolPermissions {
             OptionalToolPermission.CAMERA to
                 setOf(
                     "list_cameras",
-                    "list_camera_photo_resolutions",
-                    "list_camera_video_resolutions",
                     "take_camera_photo",
                     "save_camera_video",
                 ),
@@ -31,11 +29,7 @@ object OptionalToolPermissions {
             OptionalToolPermission.NOTIFICATION_LISTENER to
                 setOf(
                     "notification_list",
-                    "notification_open",
-                    "notification_dismiss",
-                    "notification_snooze",
-                    "notification_action",
-                    "notification_reply",
+                    "notification_interact",
                 ),
             OptionalToolPermission.CONTACTS to
                 setOf(

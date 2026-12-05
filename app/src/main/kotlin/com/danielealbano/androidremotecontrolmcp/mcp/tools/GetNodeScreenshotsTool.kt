@@ -58,6 +58,7 @@ class GetNodeScreenshotsTool(
     fun register(
         registrar: LoggedToolRegistrar,
         toolNamePrefix: String,
+        targets: SnapshotTargetResolver? = null,
     ) {
         registrar.addTool(
             toolName = TOOL_NAME,
@@ -83,6 +84,7 @@ class GetNodeScreenshotsTool(
                                     "Node ids from ${toolNamePrefix}get_screen_state (1 to $MAX_NODE_IDS)",
                                 )
                             }
+                            if (targets != null) addSnapshotTargetProperties(plural = true)
                             putJsonObject(PARAM_ALLOW_SCROLL) {
                                 put("type", "boolean")
                                 put("default", false)
@@ -93,9 +95,9 @@ class GetNodeScreenshotsTool(
                                 )
                             }
                         },
-                    required = listOf(McpToolUtils.PARAM_NODE_IDS),
+                    required = if (targets == null) listOf(McpToolUtils.PARAM_NODE_IDS) else emptyList(),
                 ),
-        ) { request -> execute(request.arguments) }
+        ) { request -> execute(targets?.plural(request.arguments) ?: request.arguments) }
     }
 
     companion object {

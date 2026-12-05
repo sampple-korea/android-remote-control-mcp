@@ -733,6 +733,7 @@ class GetNodeDetailsTool
         fun register(
             registrar: LoggedToolRegistrar,
             toolNamePrefix: String,
+            targets: SnapshotTargetResolver? = null,
         ) {
             registrar.addTool(
                 toolName = TOOL_NAME,
@@ -747,6 +748,7 @@ class GetNodeDetailsTool
                     ToolSchema(
                         properties =
                             buildJsonObject {
+                                if (targets != null) addSnapshotTargetProperties(plural = true)
                                 putJsonObject("node_ids") {
                                     put("type", "array")
                                     putJsonObject("items") {
@@ -755,9 +757,9 @@ class GetNodeDetailsTool
                                     put("description", "List of node_ids to retrieve details for")
                                 }
                             },
-                        required = listOf("node_ids"),
+                        required = if (targets == null) listOf("node_ids") else emptyList(),
                     ),
-            ) { request -> execute(request.arguments) }
+            ) { request -> execute(targets?.plural(request.arguments) ?: request.arguments) }
         }
 
         companion object {
@@ -780,6 +782,7 @@ fun registerUtilityTools(
     substitutor: PlaceholderSubstitutor,
     toolNamePrefix: String,
     perms: ToolPermissionsConfig,
+    targets: SnapshotTargetResolver? = null,
 ) {
     if (perms.isToolEnabled(GetClipboardTool.TOOL_NAME)) {
         GetClipboardTool(accessibilityServiceProvider, privacyToolGate).register(registrar, toolNamePrefix)
@@ -787,22 +790,16 @@ fun registerUtilityTools(
     if (perms.isToolEnabled(SetClipboardTool.TOOL_NAME)) {
         SetClipboardTool(accessibilityServiceProvider, substitutor).register(registrar, toolNamePrefix)
     }
-    if (perms.isToolEnabled(WaitForNodeTool.TOOL_NAME)) {
-        WaitForNodeTool(
-            treeParser,
-            elementFinder,
+    if (perms.isToolEnabled(UnifiedWaitTool.NAME)) {
+        UnifiedWaitTool(
             accessibilityServiceProvider,
+            treeParser,
             nodeCache,
-            privacyToolGate,
-            substitutor,
+            NodeTargetResolver(elementFinder, privacyToolGate, substitutor),
         ).register(registrar, toolNamePrefix)
-    }
-    if (perms.isToolEnabled(WaitForIdleTool.TOOL_NAME)) {
-        WaitForIdleTool(accessibilityServiceProvider)
-            .register(registrar, toolNamePrefix)
     }
     if (perms.isToolEnabled(GetNodeDetailsTool.TOOL_NAME)) {
         GetNodeDetailsTool(treeParser, elementFinder, accessibilityServiceProvider, nodeCache, privacyToolGate)
-            .register(registrar, toolNamePrefix)
+            .register(registrar, toolNamePrefix, targets)
     }
 }

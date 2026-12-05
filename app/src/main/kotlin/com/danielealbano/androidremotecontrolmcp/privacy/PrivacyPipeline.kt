@@ -8,7 +8,11 @@ import com.danielealbano.androidremotecontrolmcp.services.accessibility.MultiWin
  * model-backed category is enabled but the model is not ready or inference fails; passthrough
  * (identity) when Privacy Mode is disabled.
  */
+const val SCREEN_POLICY_OFF = "off"
+
 interface PrivacyPipeline {
+    suspend fun policySignature(): String = SCREEN_POLICY_OFF
+
     suspend fun processText(
         text: String,
         context: DetectionContext,

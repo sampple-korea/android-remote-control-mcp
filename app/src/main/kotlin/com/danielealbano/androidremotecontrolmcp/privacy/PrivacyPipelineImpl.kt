@@ -31,6 +31,11 @@ class PrivacyPipelineImpl
             return failClosed { engine.redactTexts(items, config) }
         }
 
+        override suspend fun policySignature(): String {
+            val config = manager.currentConfig()
+            return if (config.enabled) config.toJson() else SCREEN_POLICY_OFF
+        }
+
         override suspend fun processTree(result: MultiWindowResult): ProcessedTree {
             val config = gatedConfigOrNull() ?: return ProcessedTree(result, emptyList())
             return failClosed { engine.redactTree(result, config) }
