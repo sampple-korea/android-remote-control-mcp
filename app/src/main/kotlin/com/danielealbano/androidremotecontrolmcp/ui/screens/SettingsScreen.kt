@@ -39,6 +39,7 @@ fun SettingsScreen(
     onRequestCameraPermission: () -> Unit,
     onRequestMicrophonePermission: () -> Unit,
     onRequestLocationPermission: () -> Unit,
+    onRequestContactsPermission: () -> Unit,
     pendingRoute: String? = null,
     onPendingRouteConsumed: () -> Unit = {},
     modifier: Modifier = Modifier,
@@ -110,6 +111,7 @@ fun SettingsScreen(
                 onRequestCameraPermission = onRequestCameraPermission,
                 onRequestMicrophonePermission = onRequestMicrophonePermission,
                 onRequestLocationPermission = onRequestLocationPermission,
+                onRequestContactsPermission = onRequestContactsPermission,
                 viewModel = viewModel,
             )
         }

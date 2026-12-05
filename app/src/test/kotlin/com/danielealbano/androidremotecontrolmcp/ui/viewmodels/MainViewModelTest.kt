@@ -1231,6 +1231,7 @@ class MainViewModelTest {
                 every { PermissionUtils.isCameraPermissionGranted(context) } returns false
                 every { PermissionUtils.isMicrophonePermissionGranted(context) } returns false
                 every { PermissionUtils.isLocationPermissionGranted(context) } returns false
+                every { PermissionUtils.isContactsPermissionGranted(context) } returns true
                 every { PermissionUtils.isNotificationListenerEnabled(context, any()) } returns true
                 coEvery { storageLocationProvider.getAllLocations() } returns emptyList()
                 mockkStatic(androidx.core.content.ContextCompat::class)
@@ -1243,6 +1244,7 @@ class MainViewModelTest {
                 advanceUntilIdle()
 
                 assertEquals(true, viewModel.isNotificationListenerEnabled.value)
+                assertEquals(true, viewModel.isContactsPermissionGranted.value)
             } finally {
                 unmockkStatic(androidx.core.content.ContextCompat::class)
                 unmockkObject(PermissionUtils)
@@ -1262,6 +1264,7 @@ class MainViewModelTest {
                 every { PermissionUtils.isCameraPermissionGranted(context) } returns false
                 every { PermissionUtils.isMicrophonePermissionGranted(context) } returns false
                 every { PermissionUtils.isLocationPermissionGranted(context) } returns false
+                every { PermissionUtils.isContactsPermissionGranted(context) } returns false
                 every { PermissionUtils.isNotificationListenerEnabled(context, any()) } returns false
                 coEvery { storageLocationProvider.getAllLocations() } returns emptyList()
                 mockkStatic(androidx.core.content.ContextCompat::class)
@@ -1295,6 +1298,7 @@ class MainViewModelTest {
                 every { PermissionUtils.isCameraPermissionGranted(context) } returns false
                 every { PermissionUtils.isMicrophonePermissionGranted(context) } returns false
                 every { PermissionUtils.isLocationPermissionGranted(context) } returns false
+                every { PermissionUtils.isContactsPermissionGranted(context) } returns false
                 every { PermissionUtils.isNotificationListenerEnabled(context, any()) } returns false
                 coEvery { storageLocationProvider.getAllLocations() } returns emptyList()
                 every { batteryOptimizationManager.isIgnoringBatteryOptimizations() } returns false
@@ -1321,6 +1325,7 @@ class MainViewModelTest {
                 every { PermissionUtils.isCameraPermissionGranted(context) } returns false
                 every { PermissionUtils.isMicrophonePermissionGranted(context) } returns false
                 every { PermissionUtils.isLocationPermissionGranted(context) } returns false
+                every { PermissionUtils.isContactsPermissionGranted(context) } returns false
                 every { PermissionUtils.isNotificationListenerEnabled(context, any()) } returns false
                 coEvery { storageLocationProvider.getAllLocations() } returns emptyList()
 

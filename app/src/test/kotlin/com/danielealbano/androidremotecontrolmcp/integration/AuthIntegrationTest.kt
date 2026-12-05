@@ -106,6 +106,6 @@ class AuthIntegrationTest {
         }
 
     companion object {
-        private const val EXPECTED_TOOL_COUNT = 69
+        private const val EXPECTED_TOOL_COUNT = 79
     }
 }

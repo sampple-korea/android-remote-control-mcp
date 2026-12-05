@@ -607,4 +607,18 @@
     <string name="oauth_clients_revoke_dialog_body_app">연결을 해제하면 이 앱의 모든 연결이 즉시 종료됩니다. 다시 연결하려면 각 연결을 새로 승인해야 합니다.</string>
     <string name="approval_other_domain_warning">이 앱은 다른 도메인(%1$s)에서 앱 정보를 제공합니다. 예상한 연결인 경우에만 승인하세요.</string>
     <string name="approval_loopback_warning">로그인 페이지를 연 컴퓨터의 앱에 접근 권한이 부여됩니다. 그 컴퓨터에서 직접 로그인을 시작한 경우에만 승인하세요.</string>
+    <string name="mcp_tools_category_contacts">연락처</string>
+    <string name="mcp_tool_list_contact_accounts">연락처 계정 목록</string>
+    <string name="mcp_tool_search_contacts">연락처 검색</string>
+    <string name="mcp_tool_get_contact">연락처 조회</string>
+    <string name="mcp_tool_create_contact">연락처 만들기</string>
+    <string name="mcp_tool_update_contact">연락처 수정</string>
+    <string name="mcp_tool_delete_contact">연락처 삭제</string>
+    <string name="mcp_tool_list_contact_groups">연락처 그룹 목록</string>
+    <string name="mcp_tool_create_contact_group">연락처 그룹 만들기</string>
+    <string name="mcp_tool_rename_contact_group">연락처 그룹 이름 변경</string>
+    <string name="mcp_tool_delete_contact_group">연락처 그룹 삭제</string>
+    <string name="permission_contacts">연락처</string>
+    <string name="permission_contacts_rationale">연락처와 연락처 그룹을 읽고 변경합니다.</string>
+    <string name="privacy_contacts_disclosed">연락처 도구는 생일 등 기념일 날짜와 연락처 사진을 가리지 않고 반환합니다.</string>
 </resources>

@@ -341,6 +341,16 @@ class ToolPermissionsIntegrationTest {
                 "read_file_chunk",
                 "file_info",
                 "batch_actions",
+                "list_contact_accounts",
+                "search_contacts",
+                "get_contact",
+                "create_contact",
+                "update_contact",
+                "delete_contact",
+                "list_contact_groups",
+                "create_contact_group",
+                "rename_contact_group",
+                "delete_contact_group",
             )
     }
 }

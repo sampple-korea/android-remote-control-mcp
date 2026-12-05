@@ -9,6 +9,7 @@ import com.danielealbano.androidremotecontrolmcp.mcp.tools.ShellToolContext
 import com.danielealbano.androidremotecontrolmcp.mcp.tools.registerAppManagementTools
 import com.danielealbano.androidremotecontrolmcp.mcp.tools.registerBatchActionTools
 import com.danielealbano.androidremotecontrolmcp.mcp.tools.registerCameraTools
+import com.danielealbano.androidremotecontrolmcp.mcp.tools.registerContactTools
 import com.danielealbano.androidremotecontrolmcp.mcp.tools.registerFileTools
 import com.danielealbano.androidremotecontrolmcp.mcp.tools.registerFileTransferTools
 import com.danielealbano.androidremotecontrolmcp.mcp.tools.registerGestureTools
@@ -43,6 +44,7 @@ class McpToolRegistration
         private val device: DeviceToolDeps,
         private val inbox: InboxToolDeps,
         private val shell: ShellToolDeps,
+        private val contacts: ContactsToolDeps,
     ) {
         /** Registers every MCP tool on [server]; [currentBaseUrl] is the URL the sharing tools hand out. */
         fun registerAll(
@@ -105,6 +107,7 @@ class McpToolRegistration
                 toolNamePrefix,
                 perms,
             )
+            registerContactTools(registrar, contacts, privacy, toolNamePrefix, perms)
             // Last on purpose: the batch tool dispatches to the other tools' handlers through the
             // registrar at call time, so everything it may run must be registered first.
             registerBatchActionTools(registrar, toolNamePrefix, perms)

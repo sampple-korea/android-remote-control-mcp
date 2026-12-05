@@ -64,6 +64,7 @@ class McpToolRegistrationTest {
                 mockk<ShellScratchDirectory> { every { path() } returns File("/scratch") },
                 mockk<Context>(relaxed = true),
             ),
+            ContactsToolDeps(deps.contactsManager, deps.idempotencyStore, deps.privacyModeManager),
         )
 
     /** The tool names [McpToolRegistration.registerAll] puts on a fresh SDK server. */
