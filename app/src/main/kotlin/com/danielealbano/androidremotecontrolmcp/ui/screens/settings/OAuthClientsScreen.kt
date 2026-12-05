@@ -2,6 +2,7 @@
 
 package com.danielealbano.androidremotecontrolmcp.ui.screens.settings
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextAlign
@@ -36,8 +38,9 @@ import coil3.compose.AsyncImage
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.ImageRequest
 import com.danielealbano.androidremotecontrolmcp.R
-import com.danielealbano.androidremotecontrolmcp.mcp.oauth.LogoUrlPolicy
 import com.danielealbano.androidremotecontrolmcp.mcp.oauth.OAuthClient
+import com.danielealbano.androidremotecontrolmcp.mcp.oauth.OAuthPolicy
+import com.danielealbano.androidremotecontrolmcp.mcp.oauth.PublicOnlyDns
 import com.danielealbano.androidremotecontrolmcp.ui.components.AppDialog
 import com.danielealbano.androidremotecontrolmcp.ui.components.MiuixLazyPage
 import com.danielealbano.androidremotecontrolmcp.ui.viewmodels.OAuthClientsViewModel
@@ -47,6 +50,7 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import java.net.Proxy
 import java.net.URI
 import java.text.DateFormat
 import java.util.Date
@@ -95,7 +99,7 @@ private fun ClientRow(
     AppDialog(
         show = showConfirm,
         title = stringResource(R.string.oauth_clients_revoke_dialog_title),
-        message = stringResource(R.string.oauth_clients_revoke_dialog_body),
+        message = stringResource(revokeDialogBodyRes(client.clientId)),
         confirmText = stringResource(R.string.oauth_clients_revoke_confirm),
         onConfirm = {
             showConfirm = false
@@ -121,7 +125,7 @@ private fun ClientRow(
                 style = MiuixTheme.textStyles.body1,
             )
             Text(
-                text = client.applicationType ?: "—",
+                text = clientDetail(client),
                 style = MiuixTheme.textStyles.footnote1,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )
@@ -147,6 +151,22 @@ private fun ClientRow(
     }
 }
 
+@StringRes
+internal fun revokeDialogBodyRes(clientId: String): Int =
+    if (OAuthPolicy.isMetadataDocumentClientId(clientId)) {
+        R.string.oauth_clients_revoke_dialog_body_app
+    } else {
+        R.string.oauth_clients_revoke_dialog_body
+    }
+
+@Composable
+private fun clientDetail(client: OAuthClient): String =
+    if (OAuthPolicy.isMetadataDocumentClientId(client.clientId)) {
+        pluralStringResource(R.plurals.oauth_clients_connections, client.connections.size, client.connections.size)
+    } else {
+        client.applicationType ?: "—"
+    }
+
 @Composable
 private fun ClientAvatar(client: OAuthClient) {
     val context = LocalContext.current
@@ -161,6 +181,8 @@ private fun ClientAvatar(client: OAuthClient) {
                             callFactory = {
                                 OkHttpClient
                                     .Builder()
+                                    .dns(PublicOnlyDns)
+                                    .proxy(Proxy.NO_PROXY)
                                     .followRedirects(false)
                                     .followSslRedirects(false)
                                     .callTimeout(LOGO_TIMEOUT_SECONDS, TimeUnit.SECONDS)
@@ -177,24 +199,27 @@ private fun ClientAvatar(client: OAuthClient) {
             .take(2)
             .uppercase()
 
+    val iconUrl = client.iconUrl
+    var iconLoaded by remember(iconUrl) { mutableStateOf(false) }
+
     // Decorative: the client's name is read next to it
     Box(
         modifier =
             Modifier
                 .size(AVATAR_SIZE_DP.dp)
                 .clip(CircleShape)
-                .background(badgeColor)
+                .background(if (iconLoaded) Color.White else badgeColor)
                 .clearAndSetSemantics {},
         contentAlignment = Alignment.Center,
     ) {
-        // Initials sit behind; a successfully-loaded safe logo covers them.
-        Text(text = initials, color = Color.White, textAlign = TextAlign.Center)
-        if (LogoUrlPolicy.isSafeLogoUrl(client.logoUri)) {
+        if (!iconLoaded) Text(text = initials, color = Color.White, textAlign = TextAlign.Center)
+        if (iconUrl != null) {
             AsyncImage(
-                model = ImageRequest.Builder(context).data(client.logoUri).build(),
+                model = ImageRequest.Builder(context).data(iconUrl).build(),
                 imageLoader = imageLoader,
                 contentDescription = null,
-                modifier = Modifier.matchParentSize(),
+                modifier = Modifier.matchParentSize().padding(ICON_INSET_DP.dp),
+                onSuccess = { iconLoaded = true },
             )
         }
     }
@@ -203,6 +228,7 @@ private fun ClientAvatar(client: OAuthClient) {
 private fun hostOf(uri: String?): String? = uri?.let { runCatching { URI(it).host }.getOrNull() }
 
 private const val AVATAR_SIZE_DP = 40
+private const val ICON_INSET_DP = 5
 private const val LOGO_TIMEOUT_SECONDS = 5L
 private const val BADGE_COLOR_MASK = 0xFF404040.toInt()
 private const val BADGE_RGB_MASK = 0x00FFFFFF

@@ -46,8 +46,8 @@ import coil3.request.ImageRequest
 import com.danielealbano.androidremotecontrolmcp.R
 import com.danielealbano.androidremotecontrolmcp.geo.CountryDisplay
 import com.danielealbano.androidremotecontrolmcp.geo.GeoLocation
-import com.danielealbano.androidremotecontrolmcp.mcp.oauth.ClientIconUrl
 import com.danielealbano.androidremotecontrolmcp.mcp.oauth.PendingApproval
+import com.danielealbano.androidremotecontrolmcp.mcp.oauth.PublicOnlyDns
 import com.danielealbano.androidremotecontrolmcp.ui.components.MiuixLazyPage
 import com.danielealbano.androidremotecontrolmcp.ui.viewmodels.ApprovalViewModel
 import kotlinx.coroutines.delay
@@ -59,6 +59,7 @@ import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import java.net.Proxy
 import java.util.concurrent.TimeUnit
 
 @Composable
@@ -116,6 +117,8 @@ private fun rememberLogoImageLoader(): ImageLoader {
                         callFactory = {
                             OkHttpClient
                                 .Builder()
+                                .dns(PublicOnlyDns)
+                                .proxy(Proxy.NO_PROXY)
                                 .followRedirects(false)
                                 .followSslRedirects(false)
                                 .callTimeout(LOGO_TIMEOUT_SECONDS, TimeUnit.SECONDS)
@@ -159,6 +162,22 @@ private fun ApprovalCard(
             )
             Spacer(Modifier.height(8.dp))
             HostChip(host = approval.redirectHost)
+            val otherDomain = approval.otherDomainHost
+            val warning =
+                when {
+                    approval.loopbackRedirect -> stringResource(R.string.approval_loopback_warning)
+                    otherDomain != null -> stringResource(R.string.approval_other_domain_warning, otherDomain)
+                    else -> null
+                }
+            if (warning != null) {
+                Text(
+                    text = warning,
+                    modifier = Modifier.padding(top = 12.dp),
+                    style = MiuixTheme.textStyles.body2,
+                    color = MiuixTheme.colorScheme.error,
+                    textAlign = TextAlign.Center,
+                )
+            }
             if (approval.clientIp != null) {
                 Spacer(Modifier.height(8.dp))
                 ClientOriginRow(ip = approval.clientIp, geo = approval.clientGeo)
@@ -213,7 +232,7 @@ private fun ApprovalActions(
 
 /**
  * Circular client icon on a clean light disc (favicons are designed for light backgrounds). The SSRF-safe
- * logo / favicon is inset over muted initials, so a transparent or failed-to-load icon still reads.
+ * logo / favicon replaces the initials only after loading.
  */
 @Composable
 private fun ClientIcon(
@@ -227,7 +246,8 @@ private fun ClientIcon(
             .take(2)
             .uppercase()
             .ifEmpty { "?" }
-    val iconUrl = ClientIconUrl.resolve(approval.logoUri, approval.redirectHost)
+    val iconUrl = approval.iconUrl
+    var iconLoaded by remember(iconUrl) { mutableStateOf(false) }
 
     // Decorative: the client's name is read next to it
     Box(
@@ -239,19 +259,21 @@ private fun ClientIcon(
                 .clearAndSetSemantics {},
         contentAlignment = Alignment.Center,
     ) {
-        // Initials sit behind; a successfully-loaded icon covers them.
-        Text(
-            text = initials,
-            color = ICON_INITIALS_COLOR,
-            style = MiuixTheme.textStyles.title3,
-            textAlign = TextAlign.Center,
-        )
+        if (!iconLoaded) {
+            Text(
+                text = initials,
+                color = ICON_INITIALS_COLOR,
+                style = MiuixTheme.textStyles.title3,
+                textAlign = TextAlign.Center,
+            )
+        }
         if (iconUrl != null) {
             AsyncImage(
                 model = ImageRequest.Builder(context).data(iconUrl).build(),
                 imageLoader = imageLoader,
                 contentDescription = null,
                 modifier = Modifier.matchParentSize().padding(ICON_INSET_DP.dp),
+                onSuccess = { iconLoaded = true },
             )
         }
     }
