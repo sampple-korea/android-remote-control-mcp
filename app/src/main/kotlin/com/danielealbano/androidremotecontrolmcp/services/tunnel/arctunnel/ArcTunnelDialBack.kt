@@ -29,6 +29,8 @@ class ArcTunnelDialBack(
     private val timeoutMs: Long = TIMEOUT_MS,
     private val keepalive: (Socket) -> Unit = ArcTunnelKeepalive::enable,
 ) {
+    internal var socketFactory: () -> Socket = ::Socket
+
     /**
      * [socket] is what the splice reads/writes (the TLS socket when `use_https`); [raw] is the registered
      * TCP socket.
@@ -62,7 +64,7 @@ class ArcTunnelDialBack(
             val host = hostPart.removePrefix("[").removeSuffix("]")
             val port =
                 requireNotNull(target.addr.substring(sep + 1).toIntOrNull()) { "bad dial-back port in ${target.addr}" }
-            val raw = Socket()
+            val raw = socketFactory()
             val state = AtomicInteger(OPENING)
             if (!sessions.add(raw)) throw IOException("control stream ended before the dial-back to ${target.addr}")
             val deadline =

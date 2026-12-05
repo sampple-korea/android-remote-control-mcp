@@ -186,6 +186,8 @@ jobs:
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-disabled: true
 
       # ── 4. Compile native dependencies (cached by submodule content) ──
       - name: Resolve cloudflared build inputs
@@ -241,9 +243,12 @@ jobs:
 
       # ── 5. Geolocation DB toolchain (generated at build time from DB-IP City Lite) ──
       - name: Set up Python (geolocation DB generator)
-        uses: actions/setup-python@v7
-        with:
-          python-version: '3.12'
+        run: |
+          if [ -d "/opt/homebrew/opt/python@3.12/libexec/bin" ]; then
+            echo "/opt/homebrew/opt/python@3.12/libexec/bin" >> "$GITHUB_PATH"
+            export PATH="/opt/homebrew/opt/python@3.12/libexec/bin:$PATH"
+          fi
+          python3 --version
 
       - name: Compute DB-IP month
         id: dbip-month

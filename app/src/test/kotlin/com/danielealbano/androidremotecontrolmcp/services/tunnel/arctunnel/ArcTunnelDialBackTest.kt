@@ -14,12 +14,14 @@ import org.junit.jupiter.api.Test
 import java.io.IOException
 import java.io.InputStream
 import java.net.InetAddress
-import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
+import java.net.SocketAddress
+import java.net.SocketException
 import java.net.SocketTimeoutException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLServerSocket
@@ -36,14 +38,12 @@ class ArcTunnelDialBackTest {
             .build()
             .sslContext()
     private val sessions = ArcTunnelSessions {}
-    private val fillers = mutableListOf<Socket>()
 
     /** The sockets the dial-back applied its keepalive to, and whether each was connected at that moment. */
     private val keptAlive = mutableListOf<Pair<Socket, Boolean>>()
 
     @AfterEach
     fun tearDown() {
-        fillers.forEach { it.close() }
         peer.close()
     }
 
@@ -171,28 +171,34 @@ class ArcTunnelDialBackTest {
     @Test
     fun `deadline ends a stalled connect`() =
         runBlocking {
-            val full = ServerSocket(0, 1, loopback)
-            try {
-                // Fill the accept queue so further SYNs are dropped and a connect stalls.
-                repeat(FILLERS) {
-                    runCatching {
-                        Socket().also { s ->
-                            fillers += s
-                            s.connect(InetSocketAddress(loopback, full.localPort), FILLER_CONNECT_MS)
-                        }
+            val closed = CountDownLatch(1)
+            val connectTimeout = AtomicInteger()
+            val dialBack = dialBack(timeoutMs = DEADLINE_MS)
+            dialBack.socketFactory = {
+                object : Socket() {
+                    override fun connect(
+                        endpoint: SocketAddress?,
+                        timeout: Int,
+                    ) {
+                        connectTimeout.set(timeout)
+                        check(closed.await(OPEN_TIMEOUT_MS, TimeUnit.MILLISECONDS)) { "Socket was not closed" }
+                        throw SocketException("Socket closed")
+                    }
+
+                    override fun close() {
+                        super.close()
+                        closed.countDown()
                     }
                 }
-                val startedAt = System.nanoTime()
-
-                val stalled = target("127.0.0.1:${full.localPort}")
-                val error = failureOf { dialBack(timeoutMs = DEADLINE_MS).open(stalled, sessions) }
-
-                assertTrue(error is SocketTimeoutException, "error $error")
-                assertTrue((System.nanoTime() - startedAt) / NANOS_PER_MS < BUDGET_MS)
-                assertEquals(0, sessions.size())
-            } finally {
-                full.close()
             }
+            val startedAt = System.nanoTime()
+
+            val error = failureOf { dialBack.open(target(), sessions) }
+
+            assertTrue(error is SocketTimeoutException, "error $error")
+            assertEquals(DEADLINE_MS.toInt(), connectTimeout.get())
+            assertTrue((System.nanoTime() - startedAt) / NANOS_PER_MS < BUDGET_MS)
+            assertEquals(0, sessions.size())
         }
 
     @Test
@@ -345,8 +351,6 @@ class ArcTunnelDialBackTest {
         const val NANOS_PER_MS = 1_000_000L
         const val TRICKLE_MS = 100L
         const val POLL_MS = 20L
-        const val FILLERS = 8
-        const val FILLER_CONNECT_MS = 200
         const val NOTHING_ACCEPTED_MS = 300
     }
 }

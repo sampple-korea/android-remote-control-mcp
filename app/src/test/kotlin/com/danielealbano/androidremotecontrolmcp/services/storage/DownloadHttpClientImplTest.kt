@@ -20,8 +20,12 @@ import org.junit.jupiter.api.DisplayName
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import java.io.IOException
+import java.net.BindException
+import java.net.Inet6Address
 import java.net.InetAddress
+import java.net.InetSocketAddress
 import java.net.Proxy
+import java.net.ServerSocket
 import java.net.URL
 import java.util.concurrent.TimeUnit
 import kotlin.system.measureTimeMillis
@@ -145,15 +149,32 @@ class DownloadHttpClientImplTest {
         assertEquals(0, server.requestCount)
     }
 
+    private fun secondaryLoopbackAddress(): InetAddress {
+        val ipv4 = InetAddress.getByName(BLOCKED_LOOPBACK)
+        return try {
+            ServerSocket().use { it.bind(InetSocketAddress(ipv4, 0)) }
+            ipv4
+        } catch (_: BindException) {
+            InetAddress.getByName(IPV6_LOOPBACK)
+        }
+    }
+
     @Test
     fun `refuses a redirect to a local address with the block on`() {
-        // 127.0.0.2 stands for a local target and the first server for a public one: the redirect hop is checked.
+        // The second loopback stands for a local target and the first server for a public one.
         val target = MockWebServer()
-        target.start(InetAddress.getByName(BLOCKED_LOOPBACK), 0)
         try {
+            val blockedAddress = secondaryLoopbackAddress()
+            target.start(blockedAddress, 0)
+            val blockedHost =
+                if (blockedAddress is Inet6Address) {
+                    "[${blockedAddress.hostAddress}]"
+                } else {
+                    blockedAddress.hostAddress
+                }
             target.enqueue(ok())
-            server.enqueue(redirectTo(URL("http", BLOCKED_LOOPBACK, target.port, "/inner").toString()))
-            val secondLoopbackBlocked = DownloadHttpClientImpl({ it.hostAddress == BLOCKED_LOOPBACK }, Dispatchers.IO)
+            server.enqueue(redirectTo(URL("http", blockedHost, target.port, "/inner").toString()))
+            val secondLoopbackBlocked = DownloadHttpClientImpl({ it == blockedAddress }, Dispatchers.IO)
 
             val e =
                 assertThrows<IOException> {
@@ -385,6 +406,7 @@ class DownloadHttpClientImplTest {
         const val FOUND = 302
         const val NOT_FOUND = 404
         const val BLOCKED_LOOPBACK = "127.0.0.2"
+        const val IPV6_LOOPBACK = "::1"
         const val STALLED_BODY_BYTES = 1_000_000
         const val FIRST_BYTES = 1024
         const val STALL_SECONDS = 30L

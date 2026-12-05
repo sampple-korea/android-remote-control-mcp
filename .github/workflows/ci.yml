@@ -49,6 +49,8 @@ jobs:
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-disabled: true
 
       - name: Cache ngrok-java JAR
         id: cache-ngrok-jar
@@ -103,6 +105,8 @@ jobs:
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-disabled: true
 
       # Compiling the tests needs only the ngrok-java API jar and the ngrok-java-native Java
       # classes jar — both plain JVM artifacts. The tests that exercise the native host library
@@ -216,6 +220,8 @@ jobs:
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-disabled: true
 
       - name: Compile cloudflared for Android
         if: steps.cache-cloudflared.outputs.cache-hit != 'true'
@@ -229,9 +235,12 @@ jobs:
           JAVA_17_HOME: ${{ env.JAVA_HOME }}
 
       - name: Set up Python (geolocation DB generator)
-        uses: actions/setup-python@v7
-        with:
-          python-version: '3.12'
+        run: |
+          if [ -d "/opt/homebrew/opt/python@3.12/libexec/bin" ]; then
+            echo "/opt/homebrew/opt/python@3.12/libexec/bin" >> "$GITHUB_PATH"
+            export PATH="/opt/homebrew/opt/python@3.12/libexec/bin:$PATH"
+          fi
+          python3 --version
 
       - name: Compute DB-IP month
         id: dbip-month

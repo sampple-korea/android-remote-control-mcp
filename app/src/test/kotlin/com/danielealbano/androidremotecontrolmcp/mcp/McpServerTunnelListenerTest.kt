@@ -25,6 +25,7 @@ import org.junit.jupiter.api.assertDoesNotThrow
 import org.junit.jupiter.api.assertThrows
 import java.io.IOException
 import java.math.BigInteger
+import java.net.BindException
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.ServerSocket
@@ -354,6 +355,8 @@ class McpServerTunnelListenerTest {
     /** An app on the phone that binds the port of a live splice on another loopback address. */
     @Test
     fun `a connection from another loopback address does not get the address held for its port`() {
+        val clientSource = if (canBind(OTHER_LOOPBACK)) OTHER_LOOPBACK else LOOPBACK
+        if (clientSource == LOOPBACK) server.tunnelSpliceSourceAddress = OTHER_LOOPBACK
         server.start()
         val port = server.startTlsListener(material, null) {}
         val trust = HandshakeCertificates.Builder().addTrustedCertificate(held.certificate).build()
@@ -362,7 +365,7 @@ class McpServerTunnelListenerTest {
             OkHttpClient
                 .Builder()
                 .socketFactory(
-                    boundSockets(OTHER_LOOPBACK) { localPort ->
+                    boundSockets(clientSource) { localPort ->
                         holds += server.clientAddresses.hold(localPort, RELAY_ADDRESS)
                     },
                 ).sslSocketFactory(trust.sslSocketFactory(), trust.trustManager)
@@ -382,6 +385,14 @@ class McpServerTunnelListenerTest {
         )
         holds.forEach { it.close() }
     }
+
+    private fun canBind(host: String): Boolean =
+        try {
+            Socket().use { it.bind(InetSocketAddress(host, 0)) }
+            true
+        } catch (_: BindException) {
+            false
+        }
 
     /** Sockets bound before connecting, so their local port is known before any byte reaches the listener. */
     private fun boundSockets(

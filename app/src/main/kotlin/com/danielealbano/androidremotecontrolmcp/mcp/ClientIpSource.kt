@@ -65,10 +65,13 @@ fun Application.markClientIpSource(source: ClientIpSource) {
  * Looks up the public client of every request of the free E2E tunnel's listener, by its connection's remote port. Only
  * for the splice's own source address: another app could bind that port on another loopback address.
  */
-fun Application.resolveTunnelClients(addresses: TunnelClientAddresses) {
+fun Application.resolveTunnelClients(
+    addresses: TunnelClientAddresses,
+    spliceSourceAddress: String = SPLICE_SOURCE_ADDRESS,
+) {
     intercept(ApplicationCallPipeline.Setup) {
         val origin = call.request.origin
-        if (origin.remoteAddress == SPLICE_SOURCE_ADDRESS) {
+        if (origin.remoteAddress == spliceSourceAddress) {
             addresses.clientIpOf(origin.remotePort)?.let { call.attributes.put(TunnelClientIpKey, it) }
         }
     }
