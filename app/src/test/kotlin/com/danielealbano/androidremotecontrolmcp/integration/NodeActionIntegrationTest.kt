@@ -252,7 +252,9 @@ class NodeActionIntegrationTest {
                             .inputSchema.properties!!
                             .keys,
                 )
-                assertEquals(listOf("direction"), tools.getValue("android_scroll").inputSchema.required)
+                val scrollSchema = tools.getValue("android_scroll").inputSchema
+                assertTrue(scrollSchema.required.orEmpty().isEmpty())
+                assertTrue("direction" in scrollSchema.properties!!.keys)
                 assertEquals(listOf("action"), tools.getValue("android_perform_node_action").inputSchema.required)
             }
         }

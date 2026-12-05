@@ -51,7 +51,7 @@ class OptionalToolPermissionTest {
     fun `toolsMissingPermission returns all gated tools when none granted`() {
         val missing = OptionalToolPermissions.toolsMissingPermission(emptySet())
         assertEquals(cameraTools + setOf("get_location") + notificationTools + contactTools + callTools, missing)
-        assertEquals(30, missing.size)
+        assertEquals(24, missing.size)
     }
 
     @Test

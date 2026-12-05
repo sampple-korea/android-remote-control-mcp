@@ -122,7 +122,9 @@ class GetScreenStateHandler
         suspend fun execute(arguments: JsonObject?): CallToolResult {
             val includeScreenshot = parseIncludeScreenshot(arguments)
             // Validated with a cursor too, although the cursor's page keeps the options of its fresh capture
-            val image = if (includeScreenshot) parseImageOptions(arguments) else null
+            val annotate = parseAnnotate(arguments)
+            val crop = parseCropRegion(arguments)
+            val image = if (includeScreenshot) parseImageOptions(arguments, annotate, crop) else null
             val formatOptions = parseFormatOptions(arguments)
             // Validated with a cursor too, although both only take effect on a fresh capture
             val diff = McpToolUtils.optionalBoolean(arguments, PARAM_DIFF, false)
@@ -242,7 +244,11 @@ class GetScreenStateHandler
             val skipUnchanged: Boolean,
         )
 
-        private suspend fun parseImageOptions(arguments: JsonObject?): ImageOptions {
+        private suspend fun parseImageOptions(
+            arguments: JsonObject?,
+            annotate: Boolean,
+            crop: CropRegion?,
+        ): ImageOptions {
             val (defaultFormat, defaultResolution) = imageDefaults()
             val format = McpToolUtils.optionalString(arguments, "format", defaultFormat.name.lowercase())
             val resolution = McpToolUtils.optionalString(arguments, "resolution", defaultResolution.name.lowercase())
@@ -251,8 +257,8 @@ class GetScreenStateHandler
                     ?: throw McpToolException.InvalidParams("format must be webp or jpeg"),
                 ScreenshotResolution.entries.firstOrNull { it.name.equals(resolution, ignoreCase = true) }
                     ?: throw McpToolException.InvalidParams("resolution must be low, medium or high"),
-                parseAnnotate(arguments),
-                parseCropRegion(arguments),
+                annotate,
+                crop,
                 McpToolUtils.optionalBoolean(arguments, "skip_unchanged_screenshot", true),
             )
         }
