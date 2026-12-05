@@ -1,7 +1,7 @@
 name: Edge Release
 
-# Rolling "edge" pre-release tracking main: on every push to main (i.e. every merged
-# PR), rebuild the four APKs and update the SINGLE existing "edge" release in place —
+# Manually dispatched "edge" pre-release for main: rebuild the four APKs and
+# update the SINGLE existing "edge" release in place —
 # the release is created only on the very first run, never duplicated. Asset filenames
 # are stable so download links never change; only their content and the release body do.
 #
@@ -28,9 +28,7 @@ name: Edge Release
 #   404); harmless for single-APK installs, unavoidable with the releases API.
 
 on:
-  push:
-    branches:
-      - main
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -354,7 +352,7 @@ jobs:
           cat > edge-release-body.md <<EOF
           ## ⚠️ Rolling development build
 
-          This pre-release always tracks the latest \`main\` commit. It is rebuilt and its APKs are replaced automatically on every merged pull request — download links stay the same, the content changes.
+          This pre-release tracks the latest manually published build of \`main\`. Run CI and then Edge Release on the same commit to replace the APKs — download links stay the same, the content changes.
 
           - **Version**: \`${VERSION}\` (commit \`${SHORT_SHA}\`)
           - **Built**: ${BUILT_AT} UTC

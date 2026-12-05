@@ -3,12 +3,10 @@ name: Release
 # Fork release pipeline (sampple-korea/android-remote-control-mcp).
 #
 # Adapted from the upstream release workflow to this fork's setup:
-# - Builds only the FOSS release APK, signed with a test keystore kept in the
-#   SIGNING_* Actions secrets (the key does not need to be preserved across
-#   releases; it only has to make the APK installable).
-# - Runs the FOSS unit tests before building.
-# - Publishes the release immediately (upstream created a draft and waited on
-#   CI checks that never run for tag pushes on this fork).
+# - Builds only the full-featured GMS release APK under the existing release
+#   package name (com.danielealbano.androidremotecontrolmcp), signed with the
+#   fork keystore from the SIGNING_* Actions secrets.
+# - Publishes immediately; tests run separately, not in this release workflow.
 # - Version name comes from the tag (passed as -PVERSION_NAME); versionCode is
 #   derived by Gradle from git history, so a full-history checkout is required.
 
@@ -119,50 +117,7 @@ jobs:
             echo "keyPassword=$SIGNING_KEY_PASSWORD"
           } > "$GITHUB_WORKSPACE/keystore.properties"
 
-      # ── 5. Build the ngrok-java jars the Gradle classpath expects.
-      #        app/build.gradle.kts references vendor/ngrok-java/**/target/*.jar
-      #        as file dependencies; they are not in git, so they must be built
-      #        before any Gradle task runs (mirrors upstream CI test-unit job,
-      #        minus its caches). ──
-      - name: Set up Rust (ngrok-java host native)
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Install cloudflared (host binary for tests)
-        run: |
-          if ! command -v cloudflared >/dev/null 2>&1; then
-            mkdir -p "$RUNNER_TEMP/bin"
-            if [ "$(uname -s)" = "Darwin" ]; then
-              curl -fsSL https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-darwin-arm64.tgz |
-                tar -xz -C "$RUNNER_TEMP/bin"
-            else
-              curl -fsSL https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 -o "$RUNNER_TEMP/bin/cloudflared"
-            fi
-            chmod +x "$RUNNER_TEMP/bin/cloudflared"
-            echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
-            export PATH="$RUNNER_TEMP/bin:$PATH"
-          fi
-          cloudflared --version
-
-      - name: Build ngrok-java JARs (required for Gradle classpath)
-        run: |
-          cd vendor/ngrok-java
-          mvn compile -pl ngrok-java-native --also-make --global-toolchains toolchains.xml -q
-          mvn package -pl ngrok-java -DskipTests --global-toolchains toolchains.xml -q
-          (cd ngrok-java-native/target/classes && jar cf ../ngrok-java-native-classes.jar com/)
-          (cd ngrok-java-native && cargo build --release)
-          (cd ngrok-java-native/target/release && jar cf ../ngrok-java-native-host.jar $(ls libngrok_java.so libngrok_java.dylib 2>/dev/null))
-        env:
-          JAVA_11_HOME: ${{ env.JAVA_HOME }}
-          JAVA_17_HOME: ${{ env.JAVA_HOME }}
-
-      # ── 6. Unit tests gate the release ──
-      - name: Run FOSS unit tests
-        # Tests gate nothing in a release: a failing suite is reported on the run but the
-        # APK is still built and published (owner directive, 2026-11-15).
-        continue-on-error: true
-        run: ./gradlew :app:testFossDebugUnitTest
-
-      # ── 6. Native dependencies (same steps/caches as the CI build-release job) ──
+      # ── 5. Native dependencies (same steps/caches as the CI build-release job) ──
       - name: Resolve cloudflared build inputs
         id: cloudflared-inputs
         run: |
@@ -212,7 +167,7 @@ jobs:
           JAVA_11_HOME: ${{ env.JAVA_HOME }}
           JAVA_17_HOME: ${{ env.JAVA_HOME }}
 
-      # ── 7. Geolocation DB toolchain (generated at build time from DB-IP City Lite) ──
+      # ── 6. Geolocation DB toolchain (generated at build time from DB-IP City Lite) ──
       - name: Set up Python (geolocation DB generator)
         run: |
           if [ -d "/opt/homebrew/opt/python@3.12/libexec/bin" ]; then
@@ -231,9 +186,9 @@ jobs:
           path: .dbip-cache
           key: dbip-csv-${{ steps.dbip-month.outputs.month }}
 
-      # ── 8. Build the signed FOSS release APK (version name from the tag) ──
-      - name: Build FOSS release APK
-        run: ./gradlew :app:assembleFossRelease -PVERSION_NAME="${{ steps.vars.outputs.version }}"
+      # ── 7. Build the signed GMS release APK (version name from the tag) ──
+      - name: Build GMS release APK
+        run: ./gradlew :app:assembleGmsRelease -PVERSION_NAME="${{ steps.vars.outputs.version }}"
 
       - name: Collect APK
         id: apk
@@ -241,18 +196,18 @@ jobs:
           TAG: ${{ steps.vars.outputs.tag }}
         run: |
           mkdir -p release-assets
-          src="app/build/outputs/apk/foss/release/app-foss-release.apk"
+          src="app/build/outputs/apk/gms/release/app-gms-release.apk"
           if [ ! -f "$src" ]; then
-            echo "::error::Signed FOSS release APK not found at $src (an unsigned build would land at app-foss-release-unsigned.apk)"
-            ls -la app/build/outputs/apk/foss/release/ || true
+            echo "::error::Signed GMS release APK not found at $src (an unsigned build would land at app-gms-release-unsigned.apk)"
+            ls -la app/build/outputs/apk/gms/release/ || true
             exit 1
           fi
-          dest="release-assets/android-remote-control-mcp-${TAG}-foss-release.apk"
+          dest="release-assets/android-remote-control-mcp-${TAG}-gms-release.apk"
           cp "$src" "$dest"
           echo "path=$dest" >> "$GITHUB_OUTPUT"
           ls -lh release-assets/
 
-      # ── 9. Publish the release with the APK attached ──
+      # ── 8. Publish the release with the APK attached ──
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
@@ -261,7 +216,7 @@ jobs:
           prerelease: ${{ steps.vars.outputs.prerelease }}
           files: ${{ steps.apk.outputs.path }}
           body: |
-            Fork release of android-remote-control-mcp, built from this repository by GitHub Actions and signed with a test key. Uninstall any upstream-signed copy before installing (signatures differ). Requires Android 13+.
+            Full-featured GMS build of android-remote-control-mcp (includes Google Play services integration), with the existing release package name `com.danielealbano.androidremotecontrolmcp` and fork signing key. Uninstall any upstream-signed copy before installing (signatures differ). Requires Android 13+.
 
             ## Fork changes since upstream v1.13.0
 
