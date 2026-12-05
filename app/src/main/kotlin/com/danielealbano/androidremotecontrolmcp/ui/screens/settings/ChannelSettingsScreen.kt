@@ -71,12 +71,6 @@ fun ChannelSettingsScreen(
 
     val isCallsPermissionGranted by viewModel.isCallsPermissionGranted.collectAsStateWithLifecycle()
     val isCallingSupported by viewModel.isCallingSupported.collectAsStateWithLifecycle()
-    val endpointUrlInput by viewModel.endpointUrlInput.collectAsStateWithLifecycle()
-    val endpointUrlError by viewModel.endpointUrlError.collectAsStateWithLifecycle()
-    val authTokenInput by viewModel.authTokenInput.collectAsStateWithLifecycle()
-    var tokenVisible by rememberSaveable { mutableStateOf(false) }
-    val clipboard = LocalClipboard.current
-    val scope = rememberCoroutineScope()
     val lifecycleOwner = LocalLifecycleOwner.current
 
     // The Calls permission may be granted in Settings → Permissions while this screen is in the back stack
