@@ -358,11 +358,12 @@ private fun MatchCodePill(code: String) {
 /** Ticking countdown (seconds) of the approval window; reaches 0 once the request has lapsed. */
 @Composable
 private fun rememberSecondsRemaining(expiresAtMs: Long): Long {
-    var remaining by remember(expiresAtMs) { mutableStateOf(secondsRemaining(expiresAtMs)) }
+    val computeRemaining = { (expiresAtMs - System.currentTimeMillis()).coerceAtLeast(0L) / MILLIS_PER_SECOND }
+    var remaining by remember(expiresAtMs) { mutableStateOf(computeRemaining()) }
     LaunchedEffect(expiresAtMs) {
         while (remaining > 0) {
             delay(MILLIS_PER_SECOND)
-            remaining = secondsRemaining(expiresAtMs)
+            remaining = computeRemaining()
         }
     }
     return remaining
@@ -385,11 +386,6 @@ private fun ExpiryCountdown(remaining: Long) {
         fontWeight = if (expired) FontWeight.Bold else null,
         color = if (expired) MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.onSurfaceVariantSummary,
     )
-}
-
-private fun secondsRemaining(expiresAtMs: Long): Long {
-    val remainingMs = (expiresAtMs - System.currentTimeMillis()).coerceAtLeast(0L)
-    return remainingMs / MILLIS_PER_SECOND
 }
 
 private const val ICON_SIZE_DP = 72
