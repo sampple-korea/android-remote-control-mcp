@@ -98,6 +98,32 @@ class AccessibilityTreeParserTest {
         return node
     }
 
+    @Test
+    fun `mutable control state does not change node identity`() {
+        val node = createMockNode(text = "Control")
+        val before = parser.parseTree(node)
+        val range = mockk<AccessibilityNodeInfo.RangeInfo>()
+        every { range.min } returns 0f
+        every { range.max } returns 100f
+        every { range.current } returns 30f
+        every { node.rangeInfo } returns range
+        every { node.isCheckable } returns true
+        every { node.isChecked } returns true
+        every { node.isSelected } returns true
+        every { node.isFocused } returns true
+        every { node.stateDescription } returns "On"
+        every { node.error } returns "Required"
+        val after = parser.parseTree(node)
+        assertEquals(before.id, after.id)
+        assertTrue(after.checkable && after.checked && after.selected && after.focused)
+        assertEquals("On", after.stateDescription)
+        assertEquals("Required", after.errorText)
+        assertEquals("30/100", after.rangeText)
+        every { range.min } returns 10f
+        every { range.max } returns 50f
+        assertEquals("30 (10..50)", parser.parseTree(node).rangeText)
+    }
+
     @Nested
     @DisplayName("parseTree")
     inner class ParseTree {

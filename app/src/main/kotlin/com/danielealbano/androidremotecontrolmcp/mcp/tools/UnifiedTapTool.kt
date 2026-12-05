@@ -10,8 +10,9 @@ import com.danielealbano.androidremotecontrolmcp.services.accessibility.ActionEx
 import com.danielealbano.androidremotecontrolmcp.services.accessibility.BoundsData
 import com.danielealbano.androidremotecontrolmcp.services.accessibility.CachedNode
 import com.danielealbano.androidremotecontrolmcp.services.accessibility.MultiWindowResult
+import com.danielealbano.androidremotecontrolmcp.services.accessibility.NodeTouchCheck
 import com.danielealbano.androidremotecontrolmcp.services.accessibility.WindowData
-import com.danielealbano.androidremotecontrolmcp.services.accessibility.unobstructedNodeCenter
+import com.danielealbano.androidremotecontrolmcp.services.accessibility.inspectNodeCenter
 import io.modelcontextprotocol.kotlin.sdk.types.CallToolResult
 import io.modelcontextprotocol.kotlin.sdk.types.ToolSchema
 import kotlinx.serialization.json.JsonObject
@@ -147,7 +148,10 @@ internal class UnifiedTapTool(
     }
 
     private fun requireTouchPoint(node: AccessibilityNodeInfo) =
-        unobstructedNodeCenter(node) ?: throw McpToolException.NodeNotFound("Node touch point is obstructed")
+        when (val check = inspectNodeCenter(node)) {
+            is NodeTouchCheck.Clear -> check.point
+            is NodeTouchCheck.Blocked -> throw McpToolException.NodeNotFound(check.reason)
+        }
 
     private suspend fun touch(
         x: Float,

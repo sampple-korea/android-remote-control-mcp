@@ -74,7 +74,7 @@ class AppManagementToolsIntegrationTest {
                     )
                 assertEquals(true, result.isError)
                 val text = (result.content[0] as TextContent).text
-                assertTrue(text.contains("Missing required parameter"))
+                assertTrue(text.contains("Provide exactly one of package_id or app_name"))
             }
         }
 

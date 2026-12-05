@@ -24,28 +24,62 @@ internal class ActionStateResponder(
         includeOnError: Boolean = false,
         action: suspend () -> CallToolResult,
     ): CallToolResult {
-        val mode = McpToolUtils.optionalString(arguments, "return_state", defaultMode)
-        if (mode !in MODES) throw McpToolException.InvalidParams("return_state must be diff, full or none")
-        val options =
-            arguments?.get("screen_state_options")?.let {
-                it as? JsonObject ?: throw McpToolException.InvalidParams("screen_state_options must be an object")
-            }
+        val mode = parseMode(arguments, defaultMode)
+        val options = parseOptions(arguments)
         val baseline =
             if (mode == "diff") {
                 val snap = McpToolUtils.optionalString(arguments, "snap", "")
-                snap.ifBlank { readState(buildJsonObject {})?.snapshotId().orEmpty() }
+                snap.ifBlank { findBaseline(options).orEmpty() }
             } else {
                 ""
             }
-        val result = action()
+        val result =
+            try {
+                action()
+            } catch (e: McpToolException.SnapshotExpired) {
+                if (mode == "none") throw e
+                val error = McpToolUtils.textResult(e.message ?: "Snapshot expired").copy(isError = true)
+                return appendState(error, options, if (mode == "diff") e.snapId else "", settleByDefault = false)
+            }
         val skipState = mode == "none" || (!includeOnError && result.isError == true)
         return if (skipState) result else appendState(result, options, baseline)
+    }
+
+    private fun parseMode(
+        arguments: JsonObject?,
+        defaultMode: String,
+    ): String {
+        val mode = McpToolUtils.optionalString(arguments, "return_state", defaultMode)
+        if (mode !in MODES) throw McpToolException.InvalidParams("return_state must be diff, full or none")
+        return mode
+    }
+
+    private fun parseOptions(arguments: JsonObject?): JsonObject? =
+        arguments?.get("screen_state_options")?.let {
+            it as? JsonObject ?: throw McpToolException.InvalidParams("screen_state_options must be an object")
+        }
+
+    private suspend fun findBaseline(options: JsonObject?): String? {
+        val saved =
+            try {
+                registrar.screenBaseline?.invoke(options)
+            } catch (_: McpToolException) {
+                null
+            }
+        return saved ?: readState(
+            buildJsonObject {
+                for ((key, value) in options.orEmpty()) {
+                    if (key in FORMAT_OPTIONS) put(key, value)
+                }
+            },
+        )?.snapshotId()
     }
 
     private suspend fun appendState(
         result: CallToolResult,
         options: JsonObject?,
         baseline: String,
+        settleByDefault: Boolean = true,
     ): CallToolResult {
         val state =
             readState(
@@ -57,11 +91,21 @@ internal class ActionStateResponder(
                         put("baseline_snap", baseline)
                         put("diff", true)
                     }
-                    if (options?.containsKey("settle") != true) put("settle", true)
+                    if (settleByDefault && options?.containsKey("settle") != true) put("settle", true)
                 },
             )
-        val extra = state?.content ?: listOf(TextContent(text = "Action succeeded; screen state unavailable."))
-        return result.copy(content = result.content + extra)
+        val unavailable =
+            if (result.isError == true) "Screen state unavailable." else "Action succeeded; screen state unavailable."
+        val extra = state?.content ?: listOf(TextContent(text = unavailable))
+        val warning = McpToolUtils.UNTRUSTED_CONTENT_WARNING + "\n"
+        val alreadyWarned = result.content.any { it is TextContent && it.text.startsWith(warning) }
+        val appended =
+            if (alreadyWarned) {
+                extra.map { if (it is TextContent) it.copy(text = it.text.removePrefix(warning)) else it }
+            } else {
+                extra
+            }
+        return result.copy(content = result.content + appended)
     }
 
     @Suppress("TooGenericExceptionCaught")
@@ -90,6 +134,7 @@ internal class ActionStateResponder(
 
     private companion object {
         val MODES = setOf("none", "full", "diff")
+        val FORMAT_OPTIONS = setOf("include_offscreen", "include_hierarchy", "include_node_ids", "interactive_only")
         val OWNED_OPTIONS = setOf("cursor", "diff", "baseline_snap")
     }
 }

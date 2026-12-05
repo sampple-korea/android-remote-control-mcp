@@ -27,10 +27,16 @@ sealed class McpToolException(
         cause: Throwable? = null,
     ) : McpToolException(message, cause)
 
-    class NodeNotFound(
+    open class NodeNotFound(
         message: String,
         cause: Throwable? = null,
     ) : McpToolException(message, cause)
+
+    class SnapshotExpired(
+        val snapId: String,
+        message: String,
+        cause: Throwable? = null,
+    ) : NodeNotFound(message, cause)
 
     class ActionFailed(
         message: String,

@@ -29,7 +29,7 @@ internal class UnifiedWaitTool(
         registrar.addTool(
             NAME,
             "$prefix$NAME",
-            "Wait for idle, a node to appear or disappear, or visible text to contain a value.",
+            "Wait for idle, node or text appearance/disappearance, or a foreground package.",
             ToolSchema(properties = properties(prefix), required = emptyList()),
         ) { request -> responder.execute(request.arguments, defaultMode = "none") { execute(request.arguments) } }
     }
@@ -43,9 +43,15 @@ internal class UnifiedWaitTool(
                 waitForIdle(arguments, timeout)
             }
 
-            "node_appears", "node_disappears", "text_contains" -> {
+            "node_appears", "node_disappears", "text_contains", "text_disappears" -> {
                 val selector = readSelector(arguments, condition)
                 awaitNode(selector, timeout, condition)
+            }
+
+            "package_is" -> {
+                val packageId = McpToolUtils.requireString(arguments, "package_id")
+                if (packageId.isBlank()) throw McpToolException.InvalidParams("package_id must not be blank")
+                awaitPackage(packageId, timeout)
             }
 
             else -> {
@@ -76,7 +82,7 @@ internal class UnifiedWaitTool(
         condition: String,
     ): NodeSelector {
         val target =
-            if (condition == "text_contains") {
+            if (condition == "text_contains" || condition == "text_disappears") {
                 resolver.parse(
                     buildJsonObject {
                         put("by", "text")
@@ -110,7 +116,7 @@ internal class UnifiedWaitTool(
                 }
             if (windows != null) {
                 val match = resolver.matches(selector, windows, onScreenOnly = true).firstOrNull()
-                if (condition == "node_disappears") {
+                if (condition == "node_disappears" || condition == "text_disappears") {
                     if (match == null) outcome = McpToolUtils.textResult("Condition met: $condition")
                 } else if (match != null) {
                     val redacted = McpToolUtils.redactElements(privacyToolGate, windows, listOf(match)).single()
@@ -130,15 +136,33 @@ internal class UnifiedWaitTool(
         return outcome ?: McpToolUtils.textResult("Wait timed out: $condition").copy(isError = true)
     }
 
+    private suspend fun awaitPackage(
+        packageId: String,
+        timeout: Long,
+    ): CallToolResult {
+        val start = SystemClock.elapsedRealtime()
+        var remaining = timeout
+        while (remaining > 0) {
+            if (service.isForegroundPackage(packageId)) return McpToolUtils.textResult("Condition met: package_is")
+            delay(minOf(POLL_MS, remaining))
+            remaining = timeout - (SystemClock.elapsedRealtime() - start)
+        }
+        return McpToolUtils.textResult("Wait timed out: package_is").copy(isError = true)
+    }
+
     private fun properties(prefix: String): JsonObject =
         JsonObject(
             buildJsonObject {
                 putNodeTargetProperties(prefix)
                 putJsonObject("condition") {
                     put("type", "string")
-                    put("description", "idle (default), node_appears, node_disappears, or text_contains")
+                    put(
+                        "description",
+                        "idle, node_appears, node_disappears, text_contains, text_disappears, package_is",
+                    )
                 }
                 putJsonObject("text") { put("type", "string") }
+                putJsonObject("package_id") { put("type", "string") }
                 putJsonObject("timeout") {
                     put("type", "integer")
                     put("default", DEFAULT_TIMEOUT_MS)
@@ -155,4 +179,11 @@ internal class UnifiedWaitTool(
         private const val DEFAULT_TIMEOUT_MS = 5_000L
         private const val MAX_TIMEOUT_MS = 30_000L
     }
+}
+
+/** The active root is not an arbitrary window from a split-screen or background application. */
+internal fun AccessibilityServiceProvider.isForegroundPackage(packageId: String): Boolean {
+    if (!isReady()) return false
+    val rootPackage = getRootNode()?.packageName?.toString()
+    return (rootPackage ?: getCurrentPackageName()) == packageId
 }

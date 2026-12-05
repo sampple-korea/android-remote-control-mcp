@@ -18,7 +18,7 @@ The registered schema from `tools/list` is authoritative. Legacy tool names belo
 | `tap` | Coordinate and node tap/click variants | `type`: `normal`, `long`, `double`; `method`: `auto`, `accessibility`, `touch` |
 | `gesture` | Swipe, pinch, custom gesture | `type`: `swipe`, `pinch`, `custom` |
 | `system_action` | Back, home, recents, notifications, quick settings, keyboard dismiss | `action`: `back`, `home`, `recents`, `notifications`, `quick_settings`, `dismiss_keyboard` |
-| `wait` | Idle and node waits | `condition`: `idle`, `node_appears`, `node_disappears`, `text_contains` |
+| `wait` | Idle and node waits | `condition`: `idle`, `node_appears`, `node_disappears`, `text_contains`, `text_disappears`, `package_is` |
 | `edit_text` | Accessibility editing and virtual keyboard | `method`: `accessibility`, `vkbd`; root keyboard requires a focused field and justification |
 | `list_cameras` | Camera listing and photo/video resolution lookups | `photo_resolutions` and `video_resolutions` are in each camera entry |
 | `notification_interact` | Open, dismiss, snooze, action, reply | `action`, with `notification_id` or `action_id` obtained from `notification_list` |
@@ -222,15 +222,15 @@ Protocol-level errors (parse errors, invalid requests) are handled automatically
 
 Start with `{}` for a text-only snapshot of visible elements. Use `include_hierarchy`, `include_offscreen`, or `interactive_only` to change which rows and context are returned. Each fresh result includes `snap:<id>`; pass that exact `snap` with a numeric target. If the response contains a pagination cursor, pass it as `cursor` without requesting a screenshot. Cursors are scoped to the snapshot and caller credential.
 
-Rows are tab-separated: `idx` (when present in the header), `node_id`, `class`, `text`, `desc`, `res_id`, `bounds`, and `flags`. A dash in the index column means no numeric target is available. `bounds` are device screen pixels, not scaled image pixels. Visible and enabled are implicit; `off` and `dis` mark exceptions. Other flags are `clk`, `lclk`, `foc`, `scr`, `edt`, and `pwd`. Named accessibility actions are listed below the rows when available.
+Rows are tab-separated: `idx`, optional `node_id`, `class`, `text`, `desc`, `res_id`, `bounds`, and `flags`. A dash in the index column means no numeric target is available. `bounds` are device screen pixels, not scaled image pixels. Visible and enabled are implicit; `off` and `dis` mark exceptions. Other flags are `clk`, `lclk`, `foc`, `scr`, `edt`, and `pwd`. `chk`/`unchk` indicate check state, `sel` means selected and `cur` means currently focused (unlike `foc`, focusable). Raw IDs are hidden by default; set `include_node_ids:true` or enable `include_hierarchy`. Named actions use `#idx` when IDs are hidden. Blank inputs can show `hint:…`; `[state:…]`, `[err:…]`, and `[val:…]` show control state, errors, and ranges. The screen line may show `screen_off:true`, `locked:true`, or `ime:open`.
 
-For a diff, pass `{"diff":true,"baseline_snap":"<earlier snap>"}`. If the baseline is unavailable, incompatible, or too much has changed, expect a full snapshot. Use the new `snap` only for current rows; removed rows describe the earlier screen.
+For a diff, pass `{"diff":true,"baseline_snap":"<earlier snap>"}`. If the baseline is unavailable, incompatible, or too much has changed, expect a full snapshot. Use the new `snap` only for current rows; removed rows describe the earlier screen. A changed snapshot is rejected unless its requested targets can be verified against the live screen. When an action returns state, expiry can include a fresh redacted snapshot with the error; the action is not replayed.
 
 Use `include_screenshot:true` only when visual details matter. The configured defaults are WebP at 700 px on the long edge. Overrides: `format` (`webp` or `jpeg`), `resolution` (`low` 480, `medium` 700, `high` 1280), and `annotate` (defaults to true). Supply all four `crop_left`, `crop_top`, `crop_right`, `crop_bottom` coordinates together for a crop. With an explicit `baseline_snap`, an identical rendered image can be omitted; use `skip_unchanged_screenshot:false` if you need the bytes each time. `settle` and `settle_timeout_ms` optionally wait for the screen to become quiet before reading.
 
 ### `android_get_node_screenshots`
 
-Pass `node_ids`, or pass `indices` and `snap` from a recent snapshot. Use these crops for local visual detail rather than a second full-screen capture. Refresh the snapshot if a target moved or became ambiguous.
+Pass `node_ids`, or pass `indices` and `snap` from a recent snapshot. Use these crops for local visual detail rather than a second full-screen capture. Refresh the snapshot if a target moved or became ambiguous. Use `format:"webp"` or `format:"jpeg"` to override the configured screenshot format (initially WebP). Crops are at most 700 px on the longest side.
 
 ## 2. System Action Tools
 
@@ -242,7 +242,7 @@ Pass `action`: `back`, `home`, `recents`, `notifications`, `quick_settings`, or 
 
 ### `android_tap`
 
-Choose `x` and `y`, one `node_id`, a selector (`by` and `value`), or `index` with `snap`. `type` is `normal` (default), `long`, or `double`. `method:"auto"` prefers eligible root input on a device the owner has authorized, then uses Android Accessibility when root is unavailable before dispatch. `method:"accessibility"` requires a node and only supports semantic normal/long clicks. `method:"touch"` uses a physical touch point. `duration` applies to long touches in milliseconds. Do not retry an uncertain dispatch without checking screen state first.
+Choose `x` and `y`, one `node_id`, a selector (`by` and `value`), or `index` with `snap`. `type` is `normal` (default), `long`, or `double`. `method:"auto"` prefers eligible root input on a device the owner has authorized, then uses Android Accessibility when root is unavailable before dispatch. `method:"accessibility"` requires a node and only supports semantic normal/long clicks. `method:"touch"` uses a physical touch point. `duration` applies to long touches in milliseconds. A blocked physical tap can identify a covering window type, such as the keyboard, without exposing its title. Do not retry an uncertain dispatch without checking screen state first.
 
 ```json
 {"index":3,"snap":"<current snap>"}
@@ -534,7 +534,7 @@ curl -X POST http://localhost:8080/mcp \
 
 ### `android_wait`
 
-`condition` defaults to `idle`. Use `node_appears` or `node_disappears` with a selector (`by` and `value`), or `text_contains` with `text`. `timeout` is milliseconds, defaults to 5,000, and is capped at 30,000. Timeouts return a tool error. Use `return_state:"full"` to read the screen after a successful wait; the default is `none`.
+`condition` defaults to `idle`. Use `node_appears` or `node_disappears` with a selector (`by` and `value`), or `text_contains` / `text_disappears` with `text`. Use `package_is` with `package_id` to wait for the foreground app. `timeout` is milliseconds, defaults to 5,000, and is capped at 30,000. Timeouts return a tool error. Use `return_state:"full"` to read the screen after a successful wait; the default is `none`.
 
 ### `android_get_node_details`
 
@@ -963,12 +963,13 @@ Tools for managing installed applications: launching, listing, and closing apps.
 
 ### `android_open_app`
 
-Opens (launches) an application by its package ID. The app must be installed and have a launchable activity.
+Launches an installed app by package ID or name. Exact labels take precedence over substring matches (case-insensitive). If multiple candidates remain, nothing launches; choose a package ID from the returned candidates.
 
 **Input Schema**:
 | Parameter | Type | Required | Default | Description |
 |-----------|------|----------|---------|-------------|
-| `package_id` | string | Yes | - | The package ID of the app to launch (e.g., `com.example.app`) |
+| `package_id` | string | One of the two | - | The package ID of the app to launch (e.g., `com.example.app`) |
+| `app_name` | string | One of the two | - | Exact or unique partial app label |
 
 **Example Request**:
 ```json

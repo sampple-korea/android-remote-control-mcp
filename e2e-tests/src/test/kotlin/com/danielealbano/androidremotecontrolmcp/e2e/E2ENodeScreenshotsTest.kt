@@ -142,7 +142,7 @@ class E2ENodeScreenshotsTest {
         val result =
             mcpClient.callTool(
                 "${TOOL_PREFIX}get_node_screenshots",
-                mapOf("node_ids" to ids, "allow_scroll" to allowScroll),
+                mapOf("node_ids" to ids, "allow_scroll" to allowScroll, "format" to "jpeg"),
             )
         assertNotEquals(true, result.isError, textOf(result))
         assertTrue(textOf(result).startsWith("CAUTION:"), textOf(result))

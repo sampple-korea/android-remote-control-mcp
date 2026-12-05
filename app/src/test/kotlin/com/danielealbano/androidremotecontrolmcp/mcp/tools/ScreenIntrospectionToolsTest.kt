@@ -82,7 +82,7 @@ class ScreenIntrospectionToolsTest {
         // baseline) renders each row via appendElementRow and tags it with the window's
         // buildWindowHeader; on the strict mock the row appends nothing and the header is empty,
         // which is fine — the existing tests never ask for a diff.
-        every { mockCompactTreeFormatter.appendElementRow(any(), any(), any(), any(), any()) } returns Unit
+        every { mockCompactTreeFormatter.appendElementRow(any(), any(), any(), any(), any(), any()) } returns Unit
         every { mockCompactTreeFormatter.buildWindowHeader(any()) } returns ""
     }
 
@@ -622,7 +622,12 @@ class ScreenIntrospectionToolsTest {
         fun passesOutputOptionsToTheFormatter() =
             runTest {
                 setupReadyService()
-                val options = ScreenStateFormatOptions(includeOffscreen = false, includeHierarchy = false)
+                val options =
+                    ScreenStateFormatOptions(
+                        includeOffscreen = false,
+                        includeHierarchy = false,
+                        includeNodeIds = false,
+                    )
                 every {
                     mockCompactTreeFormatter.formatMultiWindow(any(), eq(sampleScreenInfo), eq(options), any())
                 } returns "filtered output"
@@ -739,7 +744,7 @@ class ScreenIntrospectionToolsTest {
                 assertFalse(onScreen.contains("page:"), onScreen)
                 assertNotNull(realCache.getForCaller(McpCaller.OPEN, snapshotId(all)))
                 assertNull(realCache.getForCaller(McpCaller.OPEN, snapshotId(onScreen)))
-                val onScreenRows = onScreen.lines().count { '\t' in it && !it.contains("node_id\tclass\t") }
+                val onScreenRows = onScreen.lines().count { '\t' in it && !it.startsWith("idx\tclass\t") }
                 assertEquals(MIXED_LEAF_COUNT / 2 + 1, onScreenRows)
             }
 
@@ -993,7 +998,12 @@ class ScreenIntrospectionToolsTest {
         }
 
         private suspend fun executeText(params: JsonObject?): String {
-            val content = handler.execute(params).content[0] as TextContent
+            val args =
+                buildJsonObject {
+                    params.orEmpty().forEach { (key, value) -> put(key, value) }
+                    put("include_node_ids", true)
+                }
+            val content = handler.execute(args).content[0] as TextContent
             return content.text
         }
 
@@ -1236,7 +1246,12 @@ class ScreenIntrospectionToolsTest {
         }
 
         private suspend fun executeText(params: JsonObject?): String {
-            val content = handler.execute(params).content[0] as TextContent
+            val args =
+                buildJsonObject {
+                    params.orEmpty().forEach { (key, value) -> put(key, value) }
+                    put("include_node_ids", true)
+                }
+            val content = handler.execute(args).content[0] as TextContent
             return content.text
         }
 

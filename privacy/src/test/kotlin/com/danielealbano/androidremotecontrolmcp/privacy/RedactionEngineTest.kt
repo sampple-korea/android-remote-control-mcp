@@ -184,6 +184,22 @@ class RedactionEngineTest {
         }
 
     @Test
+    fun `redactTree masks hint, state and error and flags their bounds`() =
+        runTest {
+            val config = PrivacyModeConfig(enabled = true, disabledCategories = allExcept(PiiCategory.EMAILS))
+            val input = node("input").copy(hintText = "a@b.com", stateDescription = "c@d.com", errorText = "e@f.com")
+            val processed = engine.redactTree(tree(input), config)
+            val redacted =
+                processed.result.windows
+                    .single()
+                    .tree
+            assertEquals(listOf(input.bounds), processed.flaggedBounds)
+            assertTrue(redacted.hintText?.contains("a@b.com") == false)
+            assertTrue(redacted.stateDescription?.contains("c@d.com") == false)
+            assertTrue(redacted.errorText?.contains("e@f.com") == false)
+        }
+
+    @Test
     fun `redactTree redacts action labels in order and flags the node`() =
         runTest {
             val config =

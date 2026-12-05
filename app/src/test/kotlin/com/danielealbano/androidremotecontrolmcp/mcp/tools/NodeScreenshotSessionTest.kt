@@ -191,8 +191,8 @@ class NodeScreenshotSessionTest {
 
             val masked = device.maskedBitmaps.single()
             val capture = device.bitmaps.single()
-            verify(exactly = 2) { device.nodeImageCropper.crop(masked, any(), 720, 1600) }
-            verify(exactly = 0) { device.nodeImageCropper.crop(capture, any(), any(), any()) }
+            verify(exactly = 2) { device.nodeImageCropper.crop(masked, any(), 720, 1600, any()) }
+            verify(exactly = 0) { device.nodeImageCropper.crop(capture, any(), any(), any(), any()) }
             verify(exactly = 1) { masked.recycle() }
             verify(exactly = 1) { capture.recycle() }
         }
@@ -202,7 +202,7 @@ class NodeScreenshotSessionTest {
         runTest {
             val device = FakeDevice(mixedScreen())
             val bitmap = mockk<Bitmap>(relaxed = true)
-            coEvery { device.screenCaptureProvider.captureScreenshotBitmap(null, null) } coAnswers {
+            coEvery { device.screenCaptureProvider.captureRawBitmap() } coAnswers {
                 currentCoroutineContext().cancel()
                 Result.success(bitmap)
             }
@@ -212,7 +212,7 @@ class NodeScreenshotSessionTest {
 
             assertTrue(job.isCancelled)
             verify(exactly = 1) { bitmap.recycle() }
-            verify(exactly = 0) { device.nodeImageCropper.crop(any(), any(), any(), any()) }
+            verify(exactly = 0) { device.nodeImageCropper.crop(any(), any(), any(), any(), any()) }
         }
 
     @Test
@@ -225,7 +225,7 @@ class NodeScreenshotSessionTest {
 
             assertEquals(1, device.copies.size)
             val copy = device.copies.single()
-            verify(exactly = 3) { device.nodeImageCropper.crop(copy, any(), 720, 1600) }
+            verify(exactly = 3) { device.nodeImageCropper.crop(copy, any(), 720, 1600, any()) }
             verify(exactly = 1) { copy.recycle() }
             verify(exactly = 1) { device.bitmaps.single().recycle() }
         }
@@ -246,7 +246,7 @@ class NodeScreenshotSessionTest {
     fun `a capture failure is reported as such`() =
         runTest {
             val device = FakeDevice(mixedScreen())
-            coEvery { device.screenCaptureProvider.captureScreenshotBitmap(null, null) } returns
+            coEvery { device.screenCaptureProvider.captureRawBitmap() } returns
                 Result.failure(RuntimeException("boom"))
 
             val error = assertThrows<McpToolException.ActionFailed> { device.session().run(listOf("A"), false) }
@@ -255,10 +255,32 @@ class NodeScreenshotSessionTest {
         }
 
     @Test
+    fun `native capture preserves cancellation and permission failure`() =
+        runTest {
+            val device = FakeDevice(mixedScreen())
+            val denied = McpToolException.PermissionDenied("Capture not allowed")
+            coEvery { device.screenCaptureProvider.captureRawBitmap() } returns Result.failure(denied)
+            assertEquals(
+                denied,
+                assertThrows<McpToolException.PermissionDenied> {
+                    device.session().run(listOf("A"), false)
+                },
+            )
+            val cancelled = kotlinx.coroutines.CancellationException("Cancelled capture")
+            coEvery { device.screenCaptureProvider.captureRawBitmap() } returns Result.failure(cancelled)
+            assertEquals(
+                cancelled,
+                assertThrows<kotlinx.coroutines.CancellationException> {
+                    device.session().run(listOf("A"), false)
+                },
+            )
+        }
+
+    @Test
     fun `an encode failure is reported as such and the bitmap is recycled`() =
         runTest {
             val device = FakeDevice(mixedScreen())
-            every { device.nodeImageCropper.crop(any(), any(), any(), any()) } throws RuntimeException("boom")
+            every { device.nodeImageCropper.crop(any(), any(), any(), any(), any()) } throws RuntimeException("boom")
 
             val error = assertThrows<McpToolException.ActionFailed> { device.session().run(listOf("A"), false) }
 

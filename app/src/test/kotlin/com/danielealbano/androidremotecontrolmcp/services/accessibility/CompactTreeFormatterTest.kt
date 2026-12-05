@@ -57,6 +57,55 @@ class CompactTreeFormatterTest {
     )
 
     @Test
+    fun `compact output carries semantics without raw ids`() {
+        val node =
+            makeNode(id = "private_node_id", visible = true, enabled = true, actions = listOf("Select"))
+                .copy(
+                    hintText = "Search",
+                    stateDescription = "Ready",
+                    errorText = "Required",
+                    rangeText = "4/10",
+                    checkable = true,
+                    checked = true,
+                    selected = true,
+                    focused = true,
+                )
+        val result = MultiWindowResult(windows = listOf(WindowData(1, "INPUT_METHOD", tree = node)))
+        val screen = defaultScreenInfo.copy(screenOn = false, locked = true)
+        val options = ScreenStateFormatOptions(includeNodeIds = false)
+        val indices = mapOf(node.id to 1)
+        val text = formatter.formatMultiWindow(result, screen, options, indices)
+        assertTrue(text.contains("screen_off:true locked:true ime:open"), text)
+        assertTrue(text.contains("idx\tclass\ttext"), text)
+        assertTrue(text.contains("hint:Search [state:Ready] [err:Required] [val:4/10]"), text)
+        assertTrue(text.contains("chk,sel,cur"), text)
+        assertTrue(text.contains("* #1: Select"), text)
+        assertFalse(text.contains(node.id), text)
+        val rows = formatter.collectScreenStateRows(result, options, indices)
+        val other = result.copy(windows = listOf(result.windows.single().copy(tree = node.copy(checked = false))))
+        val diff = computeScreenStateDiff(rows, formatter.collectScreenStateRows(other, options, indices))
+        val diffText = formatScreenStateDiff(diff, screen)
+        assertTrue(diffText.contains("unchk,sel,cur"), diffText)
+        assertTrue(diffText.contains("idx\tclass\ttext"), diffText)
+        assertFalse(diffText.contains(node.id), diffText)
+    }
+
+    @Test
+    fun `clickable card keeps a child with independent state`() {
+        val child = makeNode(text = "Required", visible = true).copy(errorText = "Missing")
+        val card = makeNode(id = "card", clickable = true, visible = true, children = listOf(child))
+        val result = MultiWindowResult(windows = listOf(WindowData(1, "APPLICATION", tree = card)))
+        assertEquals(
+            listOf(child),
+            NativeCardNodeMerger
+                .merge(result)
+                .windows
+                .single()
+                .tree.children,
+        )
+    }
+
+    @Test
     fun `indexed row with no eligible index still has all columns`() {
         val row = StringBuilder()
         formatter.appendElementRow(row, makeNode(id = "ambiguous"), indexed = true)

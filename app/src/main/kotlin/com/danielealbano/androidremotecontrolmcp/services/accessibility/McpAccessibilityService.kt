@@ -3,6 +3,7 @@ package com.danielealbano.androidremotecontrolmcp.services.accessibility
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.accessibilityservice.InputMethod
+import android.app.KeyguardManager
 import android.content.ComponentCallbacks2
 import android.content.Context
 import android.content.res.Configuration
@@ -12,6 +13,7 @@ import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
 import android.view.Display
@@ -260,6 +262,8 @@ class McpAccessibilityService : AccessibilityService() {
             height = height,
             densityDpi = densityDpi,
             orientation = orientation,
+            screenOn = getSystemService(PowerManager::class.java)?.isInteractive ?: true,
+            locked = getSystemService(KeyguardManager::class.java)?.isDeviceLocked ?: false,
         )
     }
 

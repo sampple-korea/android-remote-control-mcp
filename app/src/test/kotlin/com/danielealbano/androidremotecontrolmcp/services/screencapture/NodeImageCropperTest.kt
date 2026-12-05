@@ -2,6 +2,7 @@ package com.danielealbano.androidremotecontrolmcp.services.screencapture
 
 import android.graphics.Bitmap
 import com.danielealbano.androidremotecontrolmcp.data.model.ScreenshotData
+import com.danielealbano.androidremotecontrolmcp.data.model.ScreenshotFormat
 import com.danielealbano.androidremotecontrolmcp.services.accessibility.BoundsData
 import io.mockk.every
 import io.mockk.mockk
@@ -86,7 +87,9 @@ class NodeImageCropperTest {
             val resized = bitmap()
             every { Bitmap.createBitmap(source, 0, 0, 720, 1600) } returns source
             every { encoder.resizeBitmapProportional(source, 700, 700) } returns resized
-            every { encoder.bitmapToScreenshotData(resized, ScreenCaptureProvider.DEFAULT_QUALITY) } returns data
+            every {
+                encoder.bitmapToScreenshotData(resized, ScreenshotFormat.JPEG.defaultQuality, ScreenshotFormat.JPEG)
+            } returns data
 
             assertEquals(data, cropper.crop(source, BoundsData(0, 0, 720, 1600), 720, 1600))
 
@@ -95,11 +98,22 @@ class NodeImageCropperTest {
         }
 
         @Test
+        fun `webp crop uses webp encoding quality`() {
+            val format = ScreenshotFormat.WEBP
+            every { Bitmap.createBitmap(source, 0, 0, 720, 1600) } returns source
+            every { encoder.resizeBitmapProportional(source, 700, 700) } returns source
+            every { encoder.bitmapToScreenshotData(source, format.defaultQuality, format) } returns data
+            assertEquals(data, cropper.crop(source, BoundsData(0, 0, 720, 1600), 720, 1600, format))
+        }
+
+        @Test
         fun `a crop that needs no resize is recycled once and the input never`() {
             val cropped = bitmap()
             every { Bitmap.createBitmap(source, 0, 200, 720, 200) } returns cropped
             every { encoder.resizeBitmapProportional(cropped, 700, 700) } returns cropped
-            every { encoder.bitmapToScreenshotData(cropped, ScreenCaptureProvider.DEFAULT_QUALITY) } returns data
+            every {
+                encoder.bitmapToScreenshotData(cropped, ScreenshotFormat.JPEG.defaultQuality, ScreenshotFormat.JPEG)
+            } returns data
 
             assertEquals(data, cropper.crop(source, BoundsData(0, 200, 720, 400), 720, 1600))
 
@@ -113,7 +127,9 @@ class NodeImageCropperTest {
             val resized = bitmap()
             every { Bitmap.createBitmap(source, 0, 200, 720, 1000) } returns cropped
             every { encoder.resizeBitmapProportional(cropped, 700, 700) } returns resized
-            every { encoder.bitmapToScreenshotData(resized, ScreenCaptureProvider.DEFAULT_QUALITY) } returns data
+            every {
+                encoder.bitmapToScreenshotData(resized, ScreenshotFormat.JPEG.defaultQuality, ScreenshotFormat.JPEG)
+            } returns data
 
             assertEquals(data, cropper.crop(source, BoundsData(0, 200, 720, 1200), 720, 1600))
 

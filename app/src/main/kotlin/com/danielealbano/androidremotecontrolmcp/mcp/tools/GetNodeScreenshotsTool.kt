@@ -1,6 +1,8 @@
 package com.danielealbano.androidremotecontrolmcp.mcp.tools
 
 import android.util.Log
+import com.danielealbano.androidremotecontrolmcp.data.model.ScreenshotFormat
+import com.danielealbano.androidremotecontrolmcp.data.model.ScreenshotResolution
 import com.danielealbano.androidremotecontrolmcp.mcp.McpToolException
 import io.modelcontextprotocol.kotlin.sdk.types.CallToolResult
 import io.modelcontextprotocol.kotlin.sdk.types.ToolSchema
@@ -12,13 +14,16 @@ import kotlinx.serialization.json.putJsonObject
 /**
  * MCP tool: get_node_screenshots
  *
- * One JPEG per requested node, cropped from the screen and masked by Privacy Mode like `get_screen_state`'s
+ * One image per requested node, cropped from the screen and masked by Privacy Mode like `get_screen_state`'s
  * screenshot. With `allow_scroll` the app is scrolled to capture nodes whole, which changes node ids. The reply is one
  * text item (the untrusted content warning, the scrolled note, one line per requested id), then the images in request
  * order. See [NodeScreenshotSession].
  */
 class GetNodeScreenshotsTool(
     private val deps: NodeScreenshotDeps,
+    private val imageDefaults: suspend () -> Pair<ScreenshotFormat, ScreenshotResolution> = {
+        ScreenshotFormat.WEBP to ScreenshotResolution.MEDIUM
+    },
 ) {
     private class Request(
         val nodeIds: List<String>,
@@ -27,19 +32,31 @@ class GetNodeScreenshotsTool(
 
     suspend fun execute(arguments: JsonObject?): CallToolResult {
         val request = parseRequest(arguments)
+        val format = parseFormat(arguments)
         if (!deps.screenCaptureProvider.isScreenCaptureAvailable()) {
             throw McpToolException.PermissionDenied(
                 "Screen capture not available. Please enable the accessibility service in Android Settings.",
             )
         }
-        val shots = NodeScreenshotSession(deps).run(request.nodeIds, request.allowScroll)
+        val shots = NodeScreenshotSession(deps).run(request.nodeIds, request.allowScroll, format)
         Log.d(
             TAG,
             "get_node_screenshots: nodes=${request.nodeIds.size} allowScroll=${request.allowScroll} " +
                 "images=${shots.images.size} captures=${shots.captures} scrolled=${shots.scrolled}",
         )
-        return McpToolUtils.untrustedTextAndImagesResult(shots.text, shots.images, "image/jpeg")
+        return McpToolUtils.untrustedTextAndImagesResult(shots.text, shots.images, format.mimeType)
     }
+
+    private suspend fun parseFormat(arguments: JsonObject?): ScreenshotFormat =
+        if (arguments?.containsKey("format") != true) {
+            imageDefaults().first
+        } else {
+            when (McpToolUtils.requireString(arguments, "format").lowercase()) {
+                "webp" -> ScreenshotFormat.WEBP
+                "jpeg" -> ScreenshotFormat.JPEG
+                else -> throw McpToolException.InvalidParams("format must be webp or jpeg")
+            }
+        }
 
     private fun parseRequest(arguments: JsonObject?): Request {
         val nodeIds = McpToolUtils.requireNodeIds(arguments)
@@ -64,7 +81,7 @@ class GetNodeScreenshotsTool(
             toolName = TOOL_NAME,
             name = "$toolNamePrefix$TOOL_NAME",
             description =
-                "Screenshots of the given nodes, one JPEG per node (max 700 px). With allow_scroll=false (default) " +
+                "Node screenshots (max 700 px), in WebP or JPEG. With allow_scroll=false (default) " +
                     "nothing moves: nodes not on screen get no image and partly visible nodes are captured as shown " +
                     "and marked partial. With allow_scroll=true the app is scrolled so each node is captured whole " +
                     "(a node longer than the screen comes in up to 3 overlapping parts); scrolling changes node ids, " +
@@ -85,6 +102,10 @@ class GetNodeScreenshotsTool(
                                 )
                             }
                             if (targets != null) addSnapshotTargetProperties(plural = true)
+                            putJsonObject("format") {
+                                put("type", "string")
+                                put("description", "webp or jpeg; defaults to the server screenshot format.")
+                            }
                             putJsonObject(PARAM_ALLOW_SCROLL) {
                                 put("type", "boolean")
                                 put("default", false)

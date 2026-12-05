@@ -223,12 +223,33 @@ class GetScreenStateHandler
             return region
         }
 
-        private fun parseFormatOptions(arguments: JsonObject?): ScreenStateFormatOptions =
-            ScreenStateFormatOptions(
+        private suspend fun latestBaseline(arguments: JsonObject?): String? {
+            if (!accessibilityServiceProvider.isReady()) return null
+            val options = parseFormatOptions(arguments)
+            val service = accessibilityServiceProvider
+            val policy = privacyToolGate.policySignature()
+            val version = service.uiStructureVersion()
+            val screen = service.getScreenInfo()
+            val pkg = service.getCurrentPackageName()
+            val activity = service.getCurrentActivityName()
+            val caller = currentCoroutineContext()[McpCaller]?.id ?: McpCaller.OPEN
+            return indexStore
+                .latestMatching(caller) {
+                    it.uiStructureVersion == version && it.screenInfo == screen && it.packageName == pkg &&
+                        it.activityName == activity && it.policySignature == policy &&
+                        screenStateDiffStore.getForCaller(caller, it.snapId)?.options == options
+                }?.snapId
+        }
+
+        private fun parseFormatOptions(arguments: JsonObject?): ScreenStateFormatOptions {
+            val hierarchy = McpToolUtils.optionalBoolean(arguments, PARAM_INCLUDE_HIERARCHY, false)
+            return ScreenStateFormatOptions(
                 includeOffscreen = McpToolUtils.optionalBoolean(arguments, PARAM_INCLUDE_OFFSCREEN, false),
-                includeHierarchy = McpToolUtils.optionalBoolean(arguments, PARAM_INCLUDE_HIERARCHY, false),
+                includeHierarchy = hierarchy,
+                includeNodeIds = McpToolUtils.optionalBoolean(arguments, PARAM_INCLUDE_NODE_IDS, hierarchy),
                 interactiveOnly = McpToolUtils.optionalBoolean(arguments, PARAM_INTERACTIVE_ONLY, false),
             )
+        }
 
         private data class SnapshotRequest(
             val caller: String,
@@ -679,6 +700,7 @@ class GetScreenStateHandler
             includeScreenshotParamEnabled: Boolean = true,
         ) {
             includeScreenshotEnabled = includeScreenshotParamEnabled
+            registrar.screenBaseline = ::latestBaseline
             registrar.addTool(
                 toolName = TOOL_NAME,
                 name = "$toolNamePrefix$TOOL_NAME",
@@ -731,6 +753,7 @@ class GetScreenStateHandler
             internal const val PARAM_CROP_RIGHT = "crop_right"
             internal const val PARAM_CROP_BOTTOM = "crop_bottom"
             internal const val PARAM_INCLUDE_OFFSCREEN = "include_offscreen"
+            internal const val PARAM_INCLUDE_NODE_IDS = "include_node_ids"
             internal const val PARAM_INCLUDE_HIERARCHY = "include_hierarchy"
             internal const val PARAM_INTERACTIVE_ONLY = "interactive_only"
             internal const val PARAM_DIFF = "diff"
@@ -831,10 +854,11 @@ fun registerScreenIntrospectionTools(
                 webViewNodeMerger,
                 privacyToolGate,
             ),
+            imageDefaults,
         ).register(
             registrar,
             toolNamePrefix,
-            SnapshotTargetResolver(indexStore, accessibilityServiceProvider, privacyToolGate),
+            SnapshotTargetResolver(indexStore, accessibilityServiceProvider, privacyToolGate, treeParser, nodeCache),
         )
     }
 }
@@ -929,7 +953,7 @@ private fun getScreenStateProperties(includeScreenshotParamEnabled: Boolean): Js
                 "List nodes that are not on screen (flag 'off'). Set false for on-screen nodes only. " +
                     "Applies to a fresh capture; its cursor pages keep the same value.",
             )
-            put("default", true)
+            put("default", false)
         }
         putJsonObject(GetScreenStateHandler.PARAM_INCLUDE_HIERARCHY) {
             put("type", "boolean")
@@ -939,7 +963,11 @@ private fun getScreenStateProperties(includeScreenshotParamEnabled: Boolean): Js
                     "Set false for a smaller response. Applies to a fresh capture; its cursor pages keep the " +
                     "same value.",
             )
-            put("default", true)
+            put("default", false)
+        }
+        putJsonObject(GetScreenStateHandler.PARAM_INCLUDE_NODE_IDS) {
+            put("type", "boolean")
+            put("description", "Include raw node IDs. Defaults to the value of include_hierarchy; indices remain.")
         }
         putJsonObject(GetScreenStateHandler.PARAM_INTERACTIVE_ONLY) {
             put("type", "boolean")
@@ -961,7 +989,7 @@ private fun getScreenStateProperties(includeScreenshotParamEnabled: Boolean): Js
                     "capture: added and changed rows prefixed with '+' and '~', removed rows " +
                     "prefixed with '-' and shown as they were. Much smaller than the full state " +
                     "after an action. The first diff call (no previous capture), a capture taken " +
-                    "with different include_offscreen/include_hierarchy/interactive_only values, or a change " +
+                    "with different listing options or a change " +
                     "covering most of the screen returns the full state instead. Applies to a " +
                     "fresh capture only (ignored with a cursor).",
             )

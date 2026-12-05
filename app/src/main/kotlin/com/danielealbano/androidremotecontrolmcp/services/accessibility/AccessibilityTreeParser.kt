@@ -135,6 +135,13 @@ class AccessibilityTreeParser
                         editable = editable,
                         isPassword = isPassword,
                         hintText = hintText,
+                        checkable = node.isCheckable,
+                        checked = node.isChecked,
+                        selected = node.isSelected,
+                        focused = node.isFocused,
+                        stateDescription = node.stateDescription?.toString(),
+                        errorText = node.error?.toString(),
+                        rangeText = formatRange(node.rangeInfo),
                         labeledByText = labeledByText,
                         enabled = enabled,
                         visible = visible,
@@ -195,6 +202,13 @@ class AccessibilityTreeParser
                     editable = editable,
                     isPassword = isPassword,
                     hintText = hintText,
+                    checkable = node.isCheckable,
+                    checked = node.isChecked,
+                    selected = node.isSelected,
+                    focused = node.isFocused,
+                    stateDescription = node.stateDescription?.toString(),
+                    errorText = node.error?.toString(),
+                    rangeText = formatRange(node.rangeInfo),
                     labeledByText = labeledByText,
                     enabled = enabled,
                     visible = visible,
@@ -349,4 +363,11 @@ class AccessibilityTreeParser
                     }
                 }
         }
+    }
+
+private fun formatRange(range: AccessibilityNodeInfo.RangeInfo?): String? =
+    range?.let {
+        val current = it.current.toString().removeSuffix(".0")
+        val maximum = it.max.toString().removeSuffix(".0")
+        if (it.min == 0f) "$current/$maximum" else "$current (${it.min.toString().removeSuffix(".0")}..$maximum)"
     }

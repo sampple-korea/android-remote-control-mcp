@@ -70,21 +70,11 @@ class RedactionEngine
             config: PrivacyModeConfig,
         ): ProcessedTree {
             val items = mutableListOf<TextItem>()
-            val refs = mutableListOf<FieldRef>()
             for (window in result.windows) {
                 val nearestLabels = contextExtractor.computeNearestLabels(window.tree)
-                collectFields(window.tree, nearestLabels, items, refs)
+                collectFields(window.tree, nearestLabels, items)
             }
-            val redacted = redactTexts(items, config)
-            val byNode = RedactedFields()
-            redacted.forEachIndexed { index, value ->
-                val ref = refs[index]
-                when (ref.field) {
-                    Field.TEXT -> byNode.text[ref.nodeId] = value
-                    Field.DESCRIPTION -> byNode.description[ref.nodeId] = value
-                    Field.ACTION -> byNode.labels.add(value)
-                }
-            }
+            val byNode = redactTexts(items, config).iterator()
             val flaggedBounds = mutableListOf<BoundsData>()
             val newWindows = result.windows.map { it.copy(tree = rebuild(it.tree, byNode, flaggedBounds)) }
             return ProcessedTree(result.copy(windows = newWindows), flaggedBounds)
@@ -94,69 +84,38 @@ class RedactionEngine
             node: AccessibilityNodeData,
             nearestLabels: Map<String, String>,
             items: MutableList<TextItem>,
-            refs: MutableList<FieldRef>,
         ) {
             val context = contextExtractor.extract(node, nearestLabels[node.id])
-            node.text?.takeIf { it.isNotBlank() }?.let {
+            node.redactableFields().filterNotNull().filter { it.isNotBlank() }.forEach {
                 items += TextItem(it, context)
-                refs += FieldRef(node.id, Field.TEXT)
             }
-            node.contentDescription?.takeIf { it.isNotBlank() }?.let {
-                items += TextItem(it, context)
-                refs += FieldRef(node.id, Field.DESCRIPTION)
-            }
-            // Action labels are never blank: the parser lists only labels with content.
-            for (label in node.actions) {
-                items += TextItem(label, context)
-                refs += FieldRef(node.id, Field.ACTION)
-            }
-            node.children.forEach { collectFields(it, nearestLabels, items, refs) }
+            node.actions.forEach { items += TextItem(it, context) }
+            node.children.forEach { collectFields(it, nearestLabels, items) }
         }
 
         private fun rebuild(
             node: AccessibilityNodeData,
-            byNode: RedactedFields,
+            redacted: Iterator<String>,
             flaggedBounds: MutableList<BoundsData>,
         ): AccessibilityNodeData {
-            val newText = byNode.text[node.id] ?: node.text
-            val newDesc = byNode.description[node.id] ?: node.contentDescription
-            // Before the children: this walk takes the labels in the order collectFields gave them.
-            val newActions = if (node.actions.isEmpty()) node.actions else byNode.takeLabels(node.actions.size)
-            if (newText != node.text || newDesc != node.contentDescription || newActions != node.actions) {
-                flaggedBounds += node.bounds
-            }
+            // Consume by traversal position, never by ID: distinct nodes can share an ID.
+            val fields =
+                node.redactableFields().map { value ->
+                    if (value.isNullOrBlank()) value else redacted.next()
+                }
+            val actions = node.actions.map { redacted.next() }
+            if (fields != node.redactableFields() || actions != node.actions) flaggedBounds += node.bounds
             return node.copy(
-                text = newText,
-                contentDescription = newDesc,
-                actions = newActions,
-                children = node.children.map { rebuild(it, byNode, flaggedBounds) },
+                text = fields[0],
+                contentDescription = fields[1],
+                hintText = fields[2],
+                stateDescription = fields[3],
+                errorText = fields[4],
+                actions = actions,
+                children = node.children.map { rebuild(it, redacted, flaggedBounds) },
             )
         }
 
-        /** Which field of a node a redacted text belongs to. */
-        private enum class Field { TEXT, DESCRIPTION, ACTION }
-
-        private data class FieldRef(
-            val nodeId: String,
-            val field: Field,
-        )
-
-        /**
-         * The redacted values of a tree: text and content description by node id, and the action labels in the
-         * pre-order [collectFields] walks, which [rebuild] repeats. Labels go by position, not by id: two nodes can
-         * share an id, and each must keep its own labels.
-         */
-        private class RedactedFields {
-            val text = HashMap<String, String>()
-            val description = HashMap<String, String>()
-            val labels = ArrayList<String>()
-            private var nextLabel = 0
-
-            /** The next [count] labels, in order. */
-            fun takeLabels(count: Int): List<String> {
-                val taken = labels.subList(nextLabel, nextLabel + count).toList()
-                nextLabel += count
-                return taken
-            }
-        }
+        private fun AccessibilityNodeData.redactableFields(): List<String?> =
+            listOf(text, contentDescription, hintText, stateDescription, errorText)
     }

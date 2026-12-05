@@ -60,8 +60,8 @@ class NodeScreenshotsIntegrationTest {
         every { screenCaptureProvider.isScreenCaptureAvailable() } returns true
         val bitmap = mockk<Bitmap>(relaxed = true)
         every { bitmap.config } returns Bitmap.Config.ARGB_8888
-        coEvery { screenCaptureProvider.captureScreenshotBitmap(null, null) } returns Result.success(bitmap)
-        every { nodeImageCropper.crop(bitmap, BoundsData(100, 200, 300, 260), 1080, 2400) } returns
+        coEvery { screenCaptureProvider.captureRawBitmap() } returns Result.success(bitmap)
+        every { nodeImageCropper.crop(bitmap, BoundsData(100, 200, 300, 260), 1080, 2400, any()) } returns
             ScreenshotData(data = "aW1n", width = 200, height = 60)
     }
 
@@ -86,7 +86,7 @@ class NodeScreenshotsIntegrationTest {
                 )
                 val image = result.content[1] as ImageContent
                 assertEquals("aW1n", image.data)
-                assertEquals("image/jpeg", image.mimeType)
+                assertEquals("image/webp", image.mimeType)
             }
         }
 

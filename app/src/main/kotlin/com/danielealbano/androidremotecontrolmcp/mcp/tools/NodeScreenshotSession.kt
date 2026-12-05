@@ -1,5 +1,6 @@
 package com.danielealbano.androidremotecontrolmcp.mcp.tools
 
+import com.danielealbano.androidremotecontrolmcp.data.model.ScreenshotFormat
 import com.danielealbano.androidremotecontrolmcp.mcp.McpToolException
 import com.danielealbano.androidremotecontrolmcp.privacy.PrivacyToolGate
 import com.danielealbano.androidremotecontrolmcp.services.accessibility.AccessibilityNodeCache
@@ -36,7 +37,7 @@ internal class NodeScreenshots(
 )
 
 /**
- * One `get_node_screenshots` call: one JPEG per requested node cropped from the screen, optionally scrolling the app
+ * One `get_node_screenshots` call: one image per requested node cropped from the screen, optionally scrolling the app
  * to capture nodes whole. The requested ids are resolved in the first read and followed through the later reads by
  * their live nodes. [read] reads the screen afresh, by default through the shared node cache.
  */
@@ -49,9 +50,10 @@ internal class NodeScreenshotSession(
     suspend fun run(
         nodeIds: List<String>,
         allowScroll: Boolean,
+        format: ScreenshotFormat = ScreenshotFormat.WEBP,
     ): NodeScreenshots {
         val scroller = ShotScroller(deps.actionExecutor, read)
-        val capturer = NodeScreenshotCapture(deps)
+        val capturer = NodeScreenshotCapture(deps, format)
         val first = scroller.readAgain()
         val targets =
             nodeIds.associateWith { id ->

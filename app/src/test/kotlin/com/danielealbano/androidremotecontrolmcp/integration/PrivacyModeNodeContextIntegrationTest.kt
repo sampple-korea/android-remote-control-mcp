@@ -275,7 +275,7 @@ class PrivacyModeNodeContextIntegrationTest {
                 assertNotEquals(true, result.isError)
                 val text = (result.content[0] as TextContent).text
                 assertEmailRedacted(text)
-                assertTrue(text.contains("* node_contact: Mail "), text)
+                assertTrue(text.contains("* #1: Mail "), text)
                 assertTrue(text.contains("¦Share"), text)
             }
         }
@@ -390,7 +390,7 @@ class PrivacyModeNodeContextIntegrationTest {
                 val screen =
                     client.callTool(name = "android_get_screen_state", arguments = emptyMap())
                 val screenLabel =
-                    Regex("^\\* node_code: (.*)$", RegexOption.MULTILINE)
+                    Regex("^\\* #[0-9]+: (.*)$", RegexOption.MULTILINE)
                         .find((screen.content[0] as TextContent).text)!!
                         .groupValues[1]
                 val details =

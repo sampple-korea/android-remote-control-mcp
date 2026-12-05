@@ -62,6 +62,13 @@ data class AccessibilityNodeData(
     val targetUrl: String? = null,
     val actions: List<String> = emptyList(),
     val children: List<AccessibilityNodeData> = emptyList(),
+    val checkable: Boolean = false,
+    val checked: Boolean = false,
+    val selected: Boolean = false,
+    val focused: Boolean = false,
+    val stateDescription: String? = null,
+    val errorText: String? = null,
+    val rangeText: String? = null,
 )
 
 /**

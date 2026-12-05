@@ -19,6 +19,8 @@ data class ScreenInfo(
     val height: Int,
     val densityDpi: Int,
     val orientation: String,
+    val screenOn: Boolean = true,
+    val locked: Boolean = false,
 ) {
     companion object {
         const val ORIENTATION_PORTRAIT = "portrait"

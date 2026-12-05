@@ -29,10 +29,12 @@ class GetNodeScreenshotsToolTest {
     private fun args(
         vararg ids: String,
         allowScroll: Boolean? = null,
+        format: String? = null,
     ): JsonObject =
         buildJsonObject {
             putJsonArray("node_ids") { ids.forEach { add(it) } }
             allowScroll?.let { put("allow_scroll", it) }
+            format?.let { put("format", it) }
         }
 
     private suspend fun invalid(arguments: JsonObject?): String? =
@@ -84,6 +86,14 @@ class GetNodeScreenshotsToolTest {
         }
 
     @Test
+    fun `jpeg override returns matching MIME type`() =
+        runTest {
+            val result = tool.execute(args("R0", format = "JPEG"))
+            assertEquals("image/jpeg", (result.content[1] as ImageContent).mimeType)
+            assertEquals("format must be webp or jpeg", invalid(args("R0", format = "png")))
+        }
+
+    @Test
     fun `screen capture unavailable is refused before any read`() =
         runTest {
             every { device.screenCaptureProvider.isScreenCaptureAvailable() } returns false
@@ -104,7 +114,7 @@ class GetNodeScreenshotsToolTest {
                 text.split("\n"),
             )
             assertEquals(listOf("c1/R9", "c1/R0"), result.content.drop(1).map { (it as ImageContent).data })
-            assertEquals("image/jpeg", (result.content[1] as ImageContent).mimeType)
+            assertEquals("image/webp", (result.content[1] as ImageContent).mimeType)
         }
 
     @Test

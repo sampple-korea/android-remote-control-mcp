@@ -51,5 +51,6 @@ internal object NativeCardNodeMerger {
     private fun isLabel(node: AccessibilityNodeData): Boolean =
         node.visible && node.webRole == null && node.children.isEmpty() && !node.isPassword &&
             !node.clickable && !node.longClickable && !node.editable && !node.scrollable &&
-            !node.focusable && node.actions.isEmpty() && node.targetUrl == null
+            !node.focusable && node.actions.isEmpty() && node.targetUrl == null &&
+            !node.hasSemanticState()
 }

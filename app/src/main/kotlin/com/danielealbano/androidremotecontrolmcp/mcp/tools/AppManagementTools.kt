@@ -3,6 +3,7 @@ package com.danielealbano.androidremotecontrolmcp.mcp.tools
 import android.os.SystemClock
 import android.util.Log
 import com.danielealbano.androidremotecontrolmcp.data.model.AppFilter
+import com.danielealbano.androidremotecontrolmcp.data.model.AppInfo
 import com.danielealbano.androidremotecontrolmcp.data.model.ToolPermissionsConfig
 import com.danielealbano.androidremotecontrolmcp.mcp.McpToolException
 import com.danielealbano.androidremotecontrolmcp.privacy.PrivacyToolGate
@@ -29,7 +30,7 @@ import javax.inject.Inject
 /**
  * MCP tool handler for `open_app`.
  *
- * Opens (launches) an application by its package ID.
+ * Opens (launches) an application by package ID or unique app name.
  *
  * **Input**: `{ "package_id": "<string>" }`
  * **Output**: `{ "content": [{ "type": "text", "text": "Application '<package_id>' launched successfully." }] }`
@@ -39,14 +40,58 @@ class OpenAppHandler
     constructor(
         private val appManager: AppManager,
         private val service: AccessibilityServiceProvider? = null,
+        private val privacyToolGate: PrivacyToolGate? = null,
     ) {
         @Suppress("TooGenericExceptionCaught")
         suspend fun execute(arguments: JsonObject?): CallToolResult {
-            val packageId = McpToolUtils.requireString(arguments, "package_id")
-            if (packageId.isEmpty()) {
-                throw McpToolException.InvalidParams("Parameter 'package_id' must not be empty")
+            val hasPackage = arguments?.containsKey("package_id") == true
+            val hasName = arguments?.containsKey("app_name") == true
+            if (hasName == hasPackage) {
+                throw McpToolException.InvalidParams("Provide exactly one of package_id or app_name")
             }
+            val key = if (hasPackage) "package_id" else "app_name"
+            val value = McpToolUtils.requireString(arguments, key).trim()
+            if (value.isEmpty()) throw McpToolException.InvalidParams("Parameter '$key' must not be empty")
+            return if (hasPackage) launch(value, arguments) else launchByName(value, arguments)
+        }
 
+        private suspend fun launchByName(
+            name: String,
+            arguments: JsonObject?,
+        ): CallToolResult {
+            val matches = appManager.listInstalledApps(nameQuery = name)
+            val candidates = matches.filter { it.name.equals(name, ignoreCase = true) }.ifEmpty { matches }
+            return when (candidates.size) {
+                0 -> McpToolUtils.textResult("No installed app matches app_name.").copy(isError = true)
+                1 -> launch(candidates.single().packageId, arguments)
+                else -> ambiguous(candidates)
+            }
+        }
+
+        private suspend fun ambiguous(apps: List<AppInfo>): CallToolResult {
+            val preview = apps.take(MAX_APP_CANDIDATES)
+            val names = privacyToolGate?.texts(preview.map { it.name to "app name" }) ?: preview.map { it.name }
+            val choices =
+                buildJsonArray {
+                    preview.forEachIndexed { index, app ->
+                        add(
+                            buildJsonObject {
+                                put("package_id", app.packageId)
+                                names[index]?.let { put("name", it) }
+                            },
+                        )
+                    }
+                }
+            return McpToolUtils
+                .untrustedTextResult(
+                    "Multiple apps match (${apps.size}); choose a package_id. No app was opened. Candidates: $choices",
+                ).copy(isError = true)
+        }
+
+        private suspend fun launch(
+            packageId: String,
+            arguments: JsonObject?,
+        ): CallToolResult {
             val wait = McpToolUtils.optionalBoolean(arguments, "wait_until_ready", true)
             val timeout = McpToolUtils.optionalLong(arguments, "timeout_ms", DEFAULT_READY_TIMEOUT_MS)
             McpToolUtils.validatePositiveRange(timeout, "timeout_ms", MAX_READY_TIMEOUT_MS)
@@ -68,8 +113,9 @@ class OpenAppHandler
             val start = SystemClock.elapsedRealtime()
             var remaining = timeout
             while (remaining > 0 && service.isReady()) {
-                if (service.getCurrentPackageName() == packageId) {
-                    return ScreenSettler(service).awaitIdle(remaining)
+                if (service.isForegroundPackage(packageId)) {
+                    if (!ScreenSettler(service).awaitIdle(remaining)) break
+                    if (service.isForegroundPackage(packageId)) return true
                 }
                 delay(minOf(READY_POLL_MS, remaining))
                 remaining = timeout - (SystemClock.elapsedRealtime() - start)
@@ -86,7 +132,7 @@ class OpenAppHandler
                 toolName = TOOL_NAME,
                 name = "$toolNamePrefix$TOOL_NAME",
                 description =
-                    "Opens (launches) an application by its package ID. " +
+                    "Opens (launches) an application by package ID or unique app name. " +
                         "The app must be installed and have a launchable activity. " +
                         "Waits for the target by default and returns its screen state.",
                 inputSchema =
@@ -102,12 +148,16 @@ class OpenAppHandler
                                     put("type", "integer")
                                     put("default", DEFAULT_READY_TIMEOUT_MS)
                                 }
+                                putJsonObject("app_name") {
+                                    put("type", "string")
+                                    put("description", "Exact or unique partial app label; omit package_id.")
+                                }
                                 putJsonObject("package_id") {
                                     put("type", "string")
                                     put("description", "The application package name (e.g., 'com.example.app')")
                                 }
                             },
-                        required = listOf("package_id"),
+                        required = emptyList(),
                     ),
             ) { request -> responder.execute(request.arguments, defaultMode = "full") { execute(request.arguments) } }
         }
@@ -117,6 +167,7 @@ class OpenAppHandler
             private const val DEFAULT_READY_TIMEOUT_MS = 5_000L
             private const val MAX_READY_TIMEOUT_MS = 30_000L
             private const val READY_POLL_MS = 50L
+            private const val MAX_APP_CANDIDATES = 10
             private const val TAG = "MCP:OpenAppHandler"
         }
     }
@@ -310,7 +361,7 @@ fun registerAppManagementTools(
     service: AccessibilityServiceProvider? = null,
 ) {
     if (perms.isToolEnabled(OpenAppHandler.TOOL_NAME)) {
-        OpenAppHandler(appManager, service).register(registrar, toolNamePrefix)
+        OpenAppHandler(appManager, service, privacyToolGate).register(registrar, toolNamePrefix)
     }
     if (perms.isToolEnabled(ListAppsHandler.TOOL_NAME)) {
         ListAppsHandler(appManager, privacyToolGate).register(registrar, toolNamePrefix)

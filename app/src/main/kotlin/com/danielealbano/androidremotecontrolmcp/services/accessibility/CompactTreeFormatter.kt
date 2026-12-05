@@ -51,10 +51,7 @@ class CompactTreeFormatter
             sb.appendLine("app:$packageName activity:$activityName")
 
             // Line 6: screen info
-            sb.appendLine(
-                "screen:${screenInfo.width}x${screenInfo.height} " +
-                    "density:${screenInfo.densityDpi} orientation:${screenInfo.orientation}",
-            )
+            sb.appendLine(screenInfo.screenLine())
 
             // Line 7: header
             sb.appendLine(HEADER)
@@ -107,14 +104,14 @@ class CompactTreeFormatter
             packageName: String? = null,
             index: Int? = null,
             indexed: Boolean = false,
+            includeNodeIds: Boolean = true,
         ) {
-            val id = node.id
             val className = simplifyClassName(node.className)
             // Merged WebView nodes carry content collapsed from many DOM nodes that exists ONLY in
             // this output (get_node_details reads the original, un-merged node cache). Truncating it
             // would lose text, so web nodes are never truncated.
             val truncate = node.webRole == null && node.text?.contains(NativeCardNodeMerger.LABEL_SEPARATOR) != true
-            val text = sanitizeText(node.text, truncate)
+            val text = renderNodeText(node, truncate)
             val desc = sanitizeText(node.contentDescription, truncate)
             val resourceId = packageName?.let { node.resourceId?.removePrefix("$it:id/") } ?: node.resourceId
             val resId = sanitizeResourceId(resourceId)
@@ -123,9 +120,8 @@ class CompactTreeFormatter
                     "${node.bounds.right},${node.bounds.bottom}"
             val flags = buildFlags(node)
             if (indexed) sb.append(index?.toString() ?: NULL_VALUE).append(SEP)
-            sb.appendLine(
-                "$id$SEP$className$SEP$text$SEP$desc$SEP$resId$SEP$bounds$SEP$flags",
-            )
+            if (includeNodeIds) sb.append(node.id).append(SEP)
+            sb.appendLine("$className$SEP$text$SEP$desc$SEP$resId$SEP$bounds$SEP$flags")
         }
 
         /**
@@ -150,29 +146,35 @@ class CompactTreeFormatter
             }
 
             // Screen info (global)
-            sb.appendLine(
-                "screen:${screenInfo.width}x${screenInfo.height} " +
-                    "density:${screenInfo.densityDpi} orientation:${screenInfo.orientation}",
-            )
+            sb.appendLine(screenInfo.screenLine(result.hasImeWindow()))
 
+            val indexed = indices.isNotEmpty() || !options.includeNodeIds
+            val header = screenRowHeader(indexed, options.includeNodeIds)
             // Per-window sections
             for (windowData in result.windows) {
                 sb.appendLine(buildWindowHeader(windowData))
-                sb.appendLine(if (indices.isEmpty()) HEADER else INDEXED_HEADER)
+                sb.appendLine(header)
                 val hierarchySb = StringBuilder()
                 val listed = mutableListOf<AccessibilityNodeData>()
                 val rowVisitor: (AccessibilityNodeData, Int) -> Unit = { node, _ ->
-                    appendElementRow(sb, node, windowData.packageName, indices[node.id], indexed = indices.isNotEmpty())
+                    appendElementRow(
+                        sb,
+                        node,
+                        windowData.packageName,
+                        indices[node.id],
+                        indexed,
+                        options.includeNodeIds,
+                    )
                     listed.add(node)
                 }
                 val hierarchyVisitor: (AccessibilityNodeData, Int) -> Unit = { node, depth ->
                     repeat(depth) { hierarchySb.append(HIERARCHY_INDENT) }
-                    hierarchySb.appendLine(node.id)
+                    hierarchySb.appendLine(node.rowReference(options, indices) ?: NULL_VALUE)
                 }
                 val visitors =
                     if (options.includeHierarchy) listOf(rowVisitor, hierarchyVisitor) else listOf(rowVisitor)
                 walkTree(windowData.tree, visitors = visitors, options = options)
-                appendActionsSection(sb, listed)
+                appendActionsSection(sb, listed, options, indices)
                 if (options.includeHierarchy) {
                     sb.appendLine(HIERARCHY_HEADER)
                     sb.append(hierarchySb)
@@ -215,7 +217,8 @@ class CompactTreeFormatter
                 node.longClickable ||
                 node.scrollable ||
                 node.editable ||
-                node.actions.isNotEmpty()
+                node.actions.isNotEmpty() ||
+                node.hasSemanticState()
 
         /**
          * Strips a fully-qualified class name to its simple name.
@@ -290,6 +293,9 @@ class CompactTreeFormatter
                 if (node.editable) add(FLAG_EDITABLE)
                 if (!node.enabled) add(FLAG_DISABLED)
                 if (node.isPassword) add(FLAG_PASSWORD)
+                if (node.checkable) add(if (node.checked) "chk" else "unchk")
+                if (node.selected) add("sel")
+                if (node.focused) add("cur")
             }.joinToString(FLAG_SEPARATOR).ifEmpty { NULL_VALUE }
 
         companion object {
@@ -308,7 +314,8 @@ class CompactTreeFormatter
                     "include_screenshot=true to see the screen and take what you see into account"
             const val NOTE_LINE_FLAGS_LEGEND =
                 "note:flags: on=onscreen off=offscreen clk=clickable lclk=longClickable " +
-                    "foc=focusable scr=scrollable edt=editable ena=enabled pwd=password"
+                    "foc=focusable scr=scrollable edt=editable ena=enabled pwd=password " +
+                    "chk=checked unchk=unchecked sel=selected cur=focused"
             const val NOTE_LINE_OFFSCREEN_HINT =
                 "note:offscreen items require scroll (mode=until) before interaction"
             const val NOTE_LINE_OFFSCREEN_OMITTED =
@@ -329,9 +336,11 @@ class CompactTreeFormatter
             internal const val ACTIONS_ITEM_PREFIX = "* "
             internal const val HIERARCHY_INDENT = "  "
             private const val FLAG_SEPARATOR = ","
-            const val HEADER =
-                "node_id${COLUMN_SEPARATOR}class${COLUMN_SEPARATOR}text${COLUMN_SEPARATOR}" +
+            internal const val IDLESS_HEADER =
+                "class${COLUMN_SEPARATOR}text${COLUMN_SEPARATOR}" +
                     "desc${COLUMN_SEPARATOR}res_id${COLUMN_SEPARATOR}bounds${COLUMN_SEPARATOR}flags"
+            const val HEADER =
+                "node_id$COLUMN_SEPARATOR$IDLESS_HEADER"
             const val INDEXED_HEADER = "idx$COLUMN_SEPARATOR$HEADER"
         }
     }
@@ -402,10 +411,7 @@ internal fun CompactTreeFormatter.formatMultiWindowPage(
 
     val sb = StringBuilder()
     if (result.degraded) sb.appendLine(CompactTreeFormatter.DEGRADATION_NOTE)
-    sb.appendLine(
-        "screen:${screenInfo.width}x${screenInfo.height} " +
-            "density:${screenInfo.densityDpi} orientation:${screenInfo.orientation}",
-    )
+    sb.appendLine(screenInfo.screenLine(result.hasImeWindow()))
     sb.appendLine(
         "page:$page/${snapshot.totalPages} snapshot:${snapshot.id} " +
             "nodes:${startIndex + 1}-$endIndexExclusive/${snapshot.totalKeptNodes}",
@@ -473,12 +479,14 @@ private fun appendWindowPageSection(
 ) {
     sb.appendLine(formatter.buildWindowHeader(windowData))
     val indices = snapshot.indices
-    sb.appendLine(if (indices.isEmpty()) CompactTreeFormatter.HEADER else CompactTreeFormatter.INDEXED_HEADER)
+    val options = snapshot.options
+    val indexed = indices.isNotEmpty() || !options.includeNodeIds
+    sb.appendLine(screenRowHeader(indexed, options.includeNodeIds))
     for (node in pageNodes) {
-        formatter.appendElementRow(sb, node, windowData.packageName, indices[node.id], indexed = indices.isNotEmpty())
+        formatter.appendElementRow(sb, node, windowData.packageName, indices[node.id], indexed, options.includeNodeIds)
     }
-    appendActionsSection(sb, pageNodes)
-    if (snapshot.options.includeHierarchy) appendPageHierarchy(formatter, sb, windowData, pageNodes, snapshot.options)
+    appendActionsSection(sb, pageNodes, options, indices)
+    if (options.includeHierarchy) appendPageHierarchy(formatter, sb, windowData, pageNodes, snapshot)
 }
 
 /** The `hierarchy:` block of a page: [pageNodes] plus their listed ancestors, by listed depth. */
@@ -487,8 +495,9 @@ private fun appendPageHierarchy(
     sb: StringBuilder,
     windowData: WindowData,
     pageNodes: List<AccessibilityNodeData>,
-    options: ScreenStateFormatOptions,
+    snapshot: ScreenStateSnapshot,
 ) {
+    val options = snapshot.options
     val pageNodeIds = pageNodes.mapTo(HashSet()) { it.id }
     val closure = HashSet<String>()
 
@@ -511,7 +520,7 @@ private fun appendPageHierarchy(
         val isListed = formatter.isListed(node, options)
         if (isListed && node.id in closure) {
             repeat(depth) { sb.append(CompactTreeFormatter.HIERARCHY_INDENT) }
-            sb.appendLine(node.id)
+            sb.appendLine(node.rowReference(options, snapshot.indices) ?: CompactTreeFormatter.NULL_VALUE)
         }
         val childDepth = if (isListed) depth + 1 else depth
         for (child in node.children) appendHierarchy(child, childDepth)
@@ -527,13 +536,16 @@ private fun appendPageHierarchy(
 internal fun appendActionsSection(
     sb: StringBuilder,
     listed: List<AccessibilityNodeData>,
+    options: ScreenStateFormatOptions = ScreenStateFormatOptions(),
+    indices: Map<String, Int> = emptyMap(),
 ) {
-    if (listed.none { it.actions.isNotEmpty() }) return
+    if (listed.none { it.actions.isNotEmpty() && it.rowReference(options, indices) != null }) return
     sb.appendLine(CompactTreeFormatter.ACTIONS_HEADER)
     sb.appendLine()
     for (node in listed) {
-        if (node.actions.isEmpty()) continue
-        sb.append(CompactTreeFormatter.ACTIONS_ITEM_PREFIX).append(node.id).append(": ")
+        val reference = if (node.actions.isEmpty()) null else node.rowReference(options, indices)
+        if (reference == null) continue
+        sb.append(CompactTreeFormatter.ACTIONS_ITEM_PREFIX).append(reference).append(": ")
         sb.appendLine(node.actions.joinToString(NodeActionLabels.SEPARATOR))
     }
 }

@@ -255,7 +255,44 @@ class BatchActionsToolsTest {
                     .text
             assertEquals(2, result.content.size)
             assertTrue(text.contains("screen:1080x2400"), text)
-            assertEquals(1, text.split(McpToolUtils.UNTRUSTED_CONTENT_WARNING).size - 1, text)
+            val combined = result.content.filterIsInstance<TextContent>().joinToString("\n") { it.text }
+            assertEquals(1, combined.split(McpToolUtils.UNTRUSTED_CONTENT_WARNING).size - 1, combined)
+            assertTrue(!text.contains(McpToolUtils.UNTRUSTED_CONTENT_WARNING), text)
+        }
+
+    @Test
+    fun `responder reuses its saved baseline without an extra capture`() =
+        runTest {
+            registrar.screenBaseline = { "stored" }
+            fakeTool("get_screen_state") { McpToolUtils.untrustedTextResult("snap:new") }
+            val responder = ActionStateResponder(registrar, PREFIX)
+            responder.execute(null) {
+                calls += "action"
+                McpToolUtils.textResult("done")
+            }
+            assertEquals(listOf("action", "get_screen_state"), calls)
+        }
+
+    @Test
+    fun `expired target returns fresh state without replay`() =
+        runTest {
+            fakeTool("get_screen_state") { McpToolUtils.untrustedTextResult("snap:new") }
+            val responder = ActionStateResponder(registrar, PREFIX)
+            val args = buildJsonObject { put("snap", "old") }
+            val result =
+                responder.execute(args) {
+                    calls += "action"
+                    throw McpToolException.SnapshotExpired("old", "expired")
+                }
+            assertEquals(true, result.isError)
+            assertEquals(listOf("action", "get_screen_state"), calls)
+            assertTrue((result.content.last() as TextContent).text.contains("snap:new"))
+            assertThrows<McpToolException.SnapshotExpired> {
+                responder.execute(buildJsonObject { put("return_state", "none") }) {
+                    throw McpToolException.SnapshotExpired("old", "expired")
+                }
+            }
+            assertEquals(listOf("action", "get_screen_state"), calls)
         }
 
     @Test

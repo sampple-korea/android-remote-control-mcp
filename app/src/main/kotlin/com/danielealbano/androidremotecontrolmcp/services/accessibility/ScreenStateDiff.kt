@@ -25,6 +25,7 @@ data class ScreenStateRowEntry(
     val windowHeader: String,
     val row: String,
     val actions: List<String> = emptyList(),
+    val actionReference: String? = id,
 ) {
     /** The string two captures of this node are compared by. */
     val comparable: String
@@ -46,6 +47,7 @@ data class ScreenStateRows(
     val entries: Map<String, ScreenStateRowEntry>,
     val indexed: Boolean = false,
     val policySignature: String = SCREEN_POLICY_OFF,
+    val imeOpen: Boolean = false,
 ) {
     val nodeCount: Int get() = entries.size
 }
@@ -65,6 +67,8 @@ data class ScreenStateDiff(
     val baselineNodeCount: Int,
     val currentNodeCount: Int,
     val indexed: Boolean = false,
+    val includeNodeIds: Boolean = true,
+    val imeOpen: Boolean = false,
 ) {
     val changeCount: Int get() = added.size + changed.size + removed.size
 
@@ -87,7 +91,13 @@ internal fun CompactTreeFormatter.collectScreenStateRows(
     for (window in result.windows) {
         collectWindowRows(window.tree, window, options, indices, entries)
     }
-    return ScreenStateRows(options, entries, indices.isNotEmpty(), policySignature)
+    return ScreenStateRows(
+        options,
+        entries,
+        indices.isNotEmpty() || !options.includeNodeIds,
+        policySignature,
+        result.hasImeWindow(),
+    )
 }
 
 private fun CompactTreeFormatter.collectWindowRows(
@@ -101,10 +111,24 @@ private fun CompactTreeFormatter.collectWindowRows(
         val row =
             StringBuilder()
                 .also {
-                    appendElementRow(it, node, window.packageName, indices[node.id], indexed = indices.isNotEmpty())
+                    appendElementRow(
+                        it,
+                        node,
+                        window.packageName,
+                        indices[node.id],
+                        indices.isNotEmpty() || !options.includeNodeIds,
+                        options.includeNodeIds,
+                    )
                 }.toString()
                 .trimEnd('\n')
-        entries[node.id] = ScreenStateRowEntry(node.id, buildWindowHeader(window), row, node.actions)
+        entries[node.id] =
+            ScreenStateRowEntry(
+                node.id,
+                buildWindowHeader(window),
+                row,
+                node.actions,
+                node.rowReference(options, indices),
+            )
     }
     for (child in node.children) {
         collectWindowRows(child, window, options, indices, entries)
@@ -136,6 +160,8 @@ internal fun computeScreenStateDiff(
         baselineNodeCount = baseline.nodeCount,
         currentNodeCount = current.nodeCount,
         indexed = baseline.indexed || current.indexed,
+        includeNodeIds = current.options.includeNodeIds,
+        imeOpen = current.imeOpen,
     )
 }
 
@@ -153,9 +179,7 @@ internal fun formatScreenStateDiff(
     screenInfo: ScreenInfo,
 ): String {
     val sb = StringBuilder()
-    val screenLine =
-        "screen:${screenInfo.width}x${screenInfo.height} " +
-            "density:${screenInfo.densityDpi} orientation:${screenInfo.orientation}"
+    val screenLine = screenInfo.screenLine(diff.imeOpen)
     if (diff.changeCount == 0) {
         sb.appendLine("note:no changes since the previous get_screen_state capture (${diff.currentNodeCount} nodes)")
         sb.appendLine(screenLine)
@@ -173,7 +197,7 @@ internal fun formatScreenStateDiff(
 
     for ((windowHeader, section) in groupDiffByWindow(diff)) {
         sb.appendLine(windowHeader)
-        sb.appendLine(if (diff.indexed) CompactTreeFormatter.INDEXED_HEADER else CompactTreeFormatter.HEADER)
+        sb.appendLine(screenRowHeader(diff.indexed, diff.includeNodeIds))
         for (row in section.rows) sb.appendLine(row)
         val withActions = section.actionEntries
         if (withActions.isNotEmpty()) {
@@ -182,7 +206,7 @@ internal fun formatScreenStateDiff(
             for (entry in withActions) {
                 sb
                     .append(CompactTreeFormatter.ACTIONS_ITEM_PREFIX)
-                    .append(entry.id)
+                    .append(entry.actionReference)
                     .append(": ")
                     .appendLine(entry.actions.joinToString(NodeActionLabels.SEPARATOR))
             }
@@ -209,12 +233,12 @@ private fun groupDiffByWindow(diff: ScreenStateDiff): List<Pair<String, DiffWind
     for (entry in diff.added) {
         val section = sectionFor(entry.windowHeader)
         section.rows.add("+" + entry.row)
-        if (entry.actions.isNotEmpty()) section.actionEntries.add(entry)
+        if (entry.actions.isNotEmpty() && entry.actionReference != null) section.actionEntries.add(entry)
     }
     for (entry in diff.changed) {
         val section = sectionFor(entry.windowHeader)
         section.rows.add("~" + entry.row)
-        if (entry.actions.isNotEmpty()) section.actionEntries.add(entry)
+        if (entry.actions.isNotEmpty() && entry.actionReference != null) section.actionEntries.add(entry)
     }
     for (entry in diff.removed) {
         sectionFor(entry.windowHeader).rows.add("-" + entry.row)

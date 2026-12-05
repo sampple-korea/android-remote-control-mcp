@@ -2,6 +2,7 @@ package com.danielealbano.androidremotecontrolmcp.mcp.tools
 
 import android.graphics.Bitmap
 import android.util.Log
+import com.danielealbano.androidremotecontrolmcp.data.model.ScreenshotFormat
 import com.danielealbano.androidremotecontrolmcp.mcp.McpToolException
 import com.danielealbano.androidremotecontrolmcp.services.accessibility.BoundsData
 import com.danielealbano.androidremotecontrolmcp.services.accessibility.ScreenInfo
@@ -16,12 +17,13 @@ import kotlin.coroutines.cancellation.CancellationException
  */
 internal class NodeScreenshotCapture(
     private val deps: NodeScreenshotDeps,
+    private val format: ScreenshotFormat = ScreenshotFormat.WEBP,
 ) {
     /** How many screenshots were taken. */
     var captures = 0
         private set
 
-    /** The base64 JPEG of each of [bounds] in a screenshot of [read], null for a crop with nothing on screen. */
+    /** The base64 image of each of [bounds] in a screenshot of [read], null for a crop with nothing on screen. */
     suspend fun capture(
         read: FreshRead,
         bounds: List<BoundsData>,
@@ -30,9 +32,11 @@ internal class NodeScreenshotCapture(
         val flagged = deps.privacyToolGate.tree(deps.webViewNodeMerger.merge(read.result)).flaggedBounds
         val screen = deps.accessibilityServiceProvider.getScreenInfo()
         val bitmap =
-            deps.screenCaptureProvider.captureScreenshotBitmap(null, null).getOrElse { e ->
-                Log.e(TAG, "Screenshot capture failed", e)
-                throw McpToolException.ActionFailed("Screenshot capture failed")
+            deps.screenCaptureProvider.captureRawBitmap().getOrElse { e ->
+                when (e) {
+                    is CancellationException, is McpToolException -> throw e
+                    else -> throw McpToolException.ActionFailed("Screenshot capture failed", e)
+                }
             }
         captures++
         // Recycled here, not in cropAll: a cancellation before the Default block starts would skip that block.
@@ -64,7 +68,7 @@ internal class NodeScreenshotCapture(
                     } else {
                         maskedBitmap
                     }
-                bounds.map { deps.nodeImageCropper.crop(source, it, screen.width, screen.height)?.data }
+                bounds.map { deps.nodeImageCropper.crop(source, it, screen.width, screen.height, format)?.data }
             }
         } finally {
             copy?.takeIf { it !== masked }?.recycle()

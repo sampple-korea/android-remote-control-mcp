@@ -18,6 +18,18 @@ class ScreenStateIndexStoreTest {
     }
 
     @Test
+    fun `baseline follows capture order and stays caller scoped`() {
+        val store = ScreenStateIndexStore()
+        store.store("a", snapshot("older"))
+        store.store("a", snapshot("newer"))
+        store.store("b", snapshot("unrelated"))
+        store.get("a", "older")
+        assertEquals("newer", store.latestMatching("a") { true }?.snapId)
+        assertEquals("older", store.latestMatching("a") { it.snapId != "newer" }?.snapId)
+        assertNull(store.latestMatching("c") { true })
+    }
+
+    @Test
     fun `evicts least recently used snapshot and clears on teardown`() {
         val store = ScreenStateIndexStore()
         repeat(32) { store.store("credential", snapshot("$it")) }

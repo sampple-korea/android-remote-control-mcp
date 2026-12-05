@@ -19,6 +19,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.job
 import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonObject
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -161,6 +162,8 @@ class LoggedToolRegistrar internal constructor(
      * The raw handlers passed to [addTool], by un-prefixed tool name. Registration completes before the
      * server serves, so by call time this holds every registered tool.
      */
+    internal var screenBaseline: (suspend (JsonObject?) -> String?)? = null
+
     private val handlersByToolName = ConcurrentHashMap<String, suspend (CallToolRequest) -> CallToolResult>()
 
     /**

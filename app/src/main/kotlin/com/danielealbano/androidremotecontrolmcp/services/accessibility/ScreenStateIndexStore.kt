@@ -27,14 +27,21 @@ internal data class IndexedSnapshot(
 class ScreenStateIndexStore
     @Inject
     constructor() {
-        private val snapshots = LinkedHashMap<Pair<String, String>, IndexedSnapshot>(MAX_SNAPSHOTS, LOAD_FACTOR, true)
+        private data class StoredSnapshot(
+            val snapshot: IndexedSnapshot,
+            val order: Long,
+        )
+
+        private val snapshots = LinkedHashMap<Pair<String, String>, StoredSnapshot>(MAX_SNAPSHOTS, LOAD_FACTOR, true)
+
+        private var sequence = 0L
 
         @Synchronized
         internal fun store(
             callerId: String,
             snapshot: IndexedSnapshot,
         ) {
-            snapshots[callerId to snapshot.snapId] = snapshot
+            snapshots[callerId to snapshot.snapId] = StoredSnapshot(snapshot, ++sequence)
             if (snapshots.size > MAX_SNAPSHOTS) snapshots.remove(snapshots.keys.first())
         }
 
@@ -42,7 +49,19 @@ class ScreenStateIndexStore
         internal fun get(
             callerId: String,
             snapId: String,
-        ): IndexedSnapshot? = snapshots[callerId to snapId]
+        ): IndexedSnapshot? = snapshots[callerId to snapId]?.snapshot
+
+        @Synchronized
+        internal fun latestMatching(
+            callerId: String,
+            matches: (IndexedSnapshot) -> Boolean,
+        ): IndexedSnapshot? =
+            snapshots.entries
+                .asSequence()
+                .filter { (key, snapshot) -> key.first == callerId && matches(snapshot.snapshot) }
+                .map { it.value }
+                .maxByOrNull { it.order }
+                ?.snapshot
 
         @Synchronized
         fun clear() {

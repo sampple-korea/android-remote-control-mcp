@@ -2,13 +2,14 @@ package com.danielealbano.androidremotecontrolmcp.services.screencapture
 
 import android.graphics.Bitmap
 import com.danielealbano.androidremotecontrolmcp.data.model.ScreenshotData
+import com.danielealbano.androidremotecontrolmcp.data.model.ScreenshotFormat
 import com.danielealbano.androidremotecontrolmcp.services.accessibility.BoundsData
 import javax.inject.Inject
 import kotlin.math.ceil
 import kotlin.math.floor
 
 /**
- * Crops a node's screen bounds out of a full-resolution screenshot and encodes it as a JPEG of at most
+ * Crops a node's screen bounds out of a full-resolution screenshot and encodes it as a screen image of at most
  * [MAX_IMAGE_SIZE] px on its longest side (never scaled up), with no padding.
  */
 class NodeImageCropper
@@ -46,7 +47,7 @@ class NodeImageCropper
         }
 
         /**
-         * The JPEG of [bounds] cropped from [bitmap], or null when nothing of it is on the bitmap. Never recycles
+         * The image of [bounds] cropped from [bitmap], or null when nothing of it is on the bitmap. Never recycles
          * [bitmap]; recycles an intermediate only when it is not its input, as `createBitmap` returns an immutable
          * source itself for a full-bitmap rect and `resizeBitmapProportional` returns its input when no resize is
          * needed.
@@ -56,13 +57,14 @@ class NodeImageCropper
             bounds: BoundsData,
             screenWidth: Int,
             screenHeight: Int,
+            format: ScreenshotFormat = ScreenshotFormat.JPEG,
         ): ScreenshotData? {
             val rect = cropRect(bounds, bitmap.width, bitmap.height, screenWidth, screenHeight) ?: return null
             val cropped = Bitmap.createBitmap(bitmap, rect.left, rect.top, rect.width, rect.height)
             var resized: Bitmap? = null
             try {
                 resized = screenshotEncoder.resizeBitmapProportional(cropped, MAX_IMAGE_SIZE, MAX_IMAGE_SIZE)
-                return screenshotEncoder.bitmapToScreenshotData(resized, ScreenCaptureProvider.DEFAULT_QUALITY)
+                return screenshotEncoder.bitmapToScreenshotData(resized, format.defaultQuality, format)
             } finally {
                 if (resized != null && resized !== cropped) resized.recycle()
                 if (cropped !== bitmap) cropped.recycle()

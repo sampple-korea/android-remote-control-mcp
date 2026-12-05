@@ -100,8 +100,9 @@ class ScreenIntrospectionIntegrationTest {
                 assertTrue(textContent.contains("--- window:0 type:APPLICATION"))
                 assertTrue(textContent.contains("pkg:com.example.app"))
                 assertTrue(textContent.contains("activity:.MainActivity"))
-                assertTrue(textContent.contains("node_id\tclass\ttext\tdesc\tres_id\tbounds\tflags"))
-                assertTrue(textContent.contains("node_btn"))
+                assertTrue(textContent.contains("idx\tclass\ttext\tdesc\tres_id\tbounds\tflags"))
+                assertFalse(textContent.contains("node_btn"))
+                assertTrue(textContent.contains("100,200,300,260"))
                 assertTrue(textContent.contains("\tclk"))
                 assertFalse(textContent.contains("hierarchy:"))
                 // Negative assertions: ensure old single-char flag format is gone
@@ -240,7 +241,7 @@ class ScreenIntrospectionIntegrationTest {
                 val text = (result.content[0] as TextContent).text
                 assertFalse(text.contains("note:offscreen"), text)
                 assertFalse(text.lines().contains("hierarchy:"), text)
-                assertTrue(text.contains("node_btn"), text)
+                assertTrue(text.contains("100,200,300,260"), text)
             }
         }
 
@@ -498,8 +499,9 @@ class ScreenIntrospectionIntegrationTest {
                     assertTrue(text.contains("pkg:com.android.permissioncontroller"))
 
                     // Elements from both windows must be present
-                    assertTrue(text.contains("node_btn_w42"))
-                    assertTrue(text.contains("node_allow_w99"))
+                    assertTrue(text.contains("idx\tclass\ttext"))
+                    assertTrue(text.contains("Button"))
+                    assertTrue(text.contains("Allow"))
 
                     // No degradation note
                     assertFalse(text.contains("DEGRADED"))
@@ -540,7 +542,7 @@ class ScreenIntrospectionIntegrationTest {
                     // Still has window section with windowId=0
                     assertTrue(text.contains("--- window:0"))
                     // Elements still present
-                    assertTrue(text.contains("node_btn"))
+                    assertTrue(text.contains("100,200,300,260"))
                 }
             }
     }

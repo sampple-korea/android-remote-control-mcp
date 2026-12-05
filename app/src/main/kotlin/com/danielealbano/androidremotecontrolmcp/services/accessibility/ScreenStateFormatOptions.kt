@@ -16,4 +16,5 @@ data class ScreenStateFormatOptions(
     val includeOffscreen: Boolean = false,
     val includeHierarchy: Boolean = false,
     val interactiveOnly: Boolean = false,
+    val includeNodeIds: Boolean = true,
 )

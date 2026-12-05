@@ -166,7 +166,7 @@ class McpToolRegistration
                 screen.webViewNodeMerger,
                 toolNamePrefix,
                 perms,
-                SnapshotTargetResolver(screenStateIndexStore, a.accessibilityServiceProvider, privacy.privacyToolGate),
+                snapshotTargets(),
             )
             registerTextInputTools(
                 registrar,
@@ -181,7 +181,7 @@ class McpToolRegistration
                 toolNamePrefix,
                 perms,
                 rootInput,
-                SnapshotTargetResolver(screenStateIndexStore, a.accessibilityServiceProvider, privacy.privacyToolGate),
+                snapshotTargets(),
                 TypeVirtualKeyboardHandler(shell.context, ElevatedCommandRunner(shellContext))::execute,
             )
             registerUtilityTools(
@@ -194,9 +194,18 @@ class McpToolRegistration
                 privacy.placeholderSubstitutor,
                 toolNamePrefix,
                 perms,
-                SnapshotTargetResolver(screenStateIndexStore, a.accessibilityServiceProvider, privacy.privacyToolGate),
+                snapshotTargets(),
             )
         }
+
+        private fun snapshotTargets(): SnapshotTargetResolver =
+            SnapshotTargetResolver(
+                screenStateIndexStore,
+                accessibility.accessibilityServiceProvider,
+                privacy.privacyToolGate,
+                accessibility.treeParser,
+                accessibility.nodeCache,
+            )
 
         private fun registerScreenTools(
             registrar: LoggedToolRegistrar,
