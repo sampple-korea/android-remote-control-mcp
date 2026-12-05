@@ -229,26 +229,7 @@ object McpIntegrationTestHelper {
         // reads the LATEST value each call
         coEvery { manager.currentConfig() } answers { configFlow.value }
         every { manager.status } returns statusFlow
-        val redactor = Redactor(pseudonymStore)
-        val pipeline =
-            PrivacyPipelineImpl(
-                manager = manager,
-                engine =
-                    RedactionEngine(
-                        DeterministicEngine(
-                            CredentialDetector(),
-                            CardDetector(),
-                            IbanDetector(),
-                            EmailDetector(),
-                            PhoneDetector(),
-                            NationalIdDetector(),
-                        ),
-                        NerEngine(piiModelInference, NerCache()),
-                        ContextExtractor(),
-                        redactor,
-                    ),
-                redactor = redactor,
-            )
+        val pipeline = createPrivacyPipeline(manager, pseudonymStore, piiModelInference)
         return MockDependencies(
             actionExecutor = mockk(relaxed = true),
             accessibilityServiceProvider = mockk(relaxed = true),
@@ -279,6 +260,32 @@ object McpIntegrationTestHelper {
             privacyToolGate = PrivacyToolGate(pipeline, ContextExtractor()),
             placeholderSubstitutor = PlaceholderSubstitutor(pseudonymStore),
             serverLog = RecordingServerLogRepository(),
+        )
+    }
+
+    private fun createPrivacyPipeline(
+        manager: PrivacyModeManager,
+        pseudonymStore: PseudonymStore,
+        piiModelInference: PiiModelInference,
+    ): PrivacyPipelineImpl {
+        val redactor = Redactor(pseudonymStore)
+        return PrivacyPipelineImpl(
+            manager = manager,
+            engine =
+                RedactionEngine(
+                    DeterministicEngine(
+                        CredentialDetector(),
+                        CardDetector(),
+                        IbanDetector(),
+                        EmailDetector(),
+                        PhoneDetector(),
+                        NationalIdDetector(),
+                    ),
+                    NerEngine(piiModelInference, NerCache()),
+                    ContextExtractor(),
+                    redactor,
+                ),
+            redactor = redactor,
         )
     }
 

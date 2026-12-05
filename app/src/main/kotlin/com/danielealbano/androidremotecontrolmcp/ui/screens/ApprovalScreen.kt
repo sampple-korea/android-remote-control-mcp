@@ -162,22 +162,7 @@ private fun ApprovalCard(
             )
             Spacer(Modifier.height(8.dp))
             HostChip(host = approval.redirectHost)
-            val otherDomain = approval.otherDomainHost
-            val warning =
-                when {
-                    approval.loopbackRedirect -> stringResource(R.string.approval_loopback_warning)
-                    otherDomain != null -> stringResource(R.string.approval_other_domain_warning, otherDomain)
-                    else -> null
-                }
-            if (warning != null) {
-                Text(
-                    text = warning,
-                    modifier = Modifier.padding(top = 12.dp),
-                    style = MiuixTheme.textStyles.body2,
-                    color = MiuixTheme.colorScheme.error,
-                    textAlign = TextAlign.Center,
-                )
-            }
+            ApprovalRedirectWarning(approval)
             if (approval.clientIp != null) {
                 Spacer(Modifier.height(8.dp))
                 ClientOriginRow(ip = approval.clientIp, geo = approval.clientGeo)
@@ -199,6 +184,26 @@ private fun ApprovalCard(
 }
 
 /** Deny and Approve, spoken with the client's name: several requests can be pending at once. */
+@Composable
+private fun ApprovalRedirectWarning(approval: PendingApproval) {
+    val otherDomain = approval.otherDomainHost
+    val warning =
+        when {
+            approval.loopbackRedirect -> stringResource(R.string.approval_loopback_warning)
+            otherDomain != null -> stringResource(R.string.approval_other_domain_warning, otherDomain)
+            else -> null
+        }
+    if (warning != null) {
+        Text(
+            text = warning,
+            modifier = Modifier.padding(top = 12.dp),
+            style = MiuixTheme.textStyles.body2,
+            color = MiuixTheme.colorScheme.error,
+            textAlign = TextAlign.Center,
+        )
+    }
+}
+
 @Composable
 private fun ApprovalActions(
     clientName: String,
