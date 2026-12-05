@@ -3,8 +3,6 @@ name: CI
 on:
   push:
     branches: [main]
-  pull_request:
-    branches: [main]
 
 permissions:
   contents: read
@@ -20,8 +18,7 @@ env:
   CLOUDFLARED_GO_VERSION: '1.27.3'
 
 # The jobs below are independent — none consumes another's artifacts; each checks out fresh,
-# rebuilds its native deps from cache, and runs its own Gradle tasks. They therefore run in
-# PARALLEL on separate runners instead of in a needs: chain. The former chain existed only as a
+# rebuilds its native deps from cache, and runs its own Gradle tasks. They can run independently and queue on the repository Mac runner. The former chain existed only as a
 # fail-fast gate; we trade that for faster feedback. Do NOT re-add needs: unless a real artifact
 # dependency is introduced.
 #
@@ -32,7 +29,8 @@ env:
 jobs:
   lint:
     name: Lint
-    runs-on: ubuntu-latest
+    if: github.repository == 'sampple-korea/android-remote-control-mcp' && github.actor == 'sampple-korea'
+    runs-on: [self-hosted, macOS, ARM64]
     timeout-minutes: 15
     steps:
       - name: Checkout
@@ -76,7 +74,8 @@ jobs:
 
   test-unit:
     name: Unit & Integration Tests
-    runs-on: ubuntu-latest
+    if: github.repository == 'sampple-korea/android-remote-control-mcp' && github.actor == 'sampple-korea'
+    runs-on: [self-hosted, macOS, ARM64]
     timeout-minutes: 25
     steps:
       - name: Checkout
@@ -143,7 +142,8 @@ jobs:
 
   build-release:
     name: Build Release - ${{ matrix.label }}
-    runs-on: ubuntu-latest
+    if: github.repository == 'sampple-korea/android-remote-control-mcp' && github.actor == 'sampple-korea'
+    runs-on: [self-hosted, macOS, ARM64]
     timeout-minutes: 25
     # One runner per flavour so gms and foss assemble in parallel instead of one job
     # building all four APKs serially. fail-fast off: a foss break must not cancel gms.

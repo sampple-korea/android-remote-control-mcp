@@ -38,7 +38,8 @@ env:
 jobs:
   release:
     name: Build and Publish Release
-    runs-on: ubuntu-latest
+    if: github.repository == 'sampple-korea/android-remote-control-mcp' && github.actor == 'sampple-korea'
+    runs-on: [self-hosted, macOS, ARM64]
     timeout-minutes: 90
     steps:
       # ── 1. Resolve the tag (push event: ref name; manual run: input) ──
@@ -108,7 +109,7 @@ jobs:
             echo "::error::SIGNING_KEYSTORE_BASE64 secret is not set; the release APK would be unsigned"
             exit 1
           fi
-          printf '%s' "$SIGNING_KEYSTORE_BASE64" | base64 -d > "$GITHUB_WORKSPACE/release.jks"
+          printf '%s' "$SIGNING_KEYSTORE_BASE64" | base64 --decode > "$GITHUB_WORKSPACE/release.jks"
           {
             echo "storeFile=$GITHUB_WORKSPACE/release.jks"
             echo "storePassword=$SIGNING_STORE_PASSWORD"
@@ -126,8 +127,18 @@ jobs:
 
       - name: Install cloudflared (host binary for tests)
         run: |
-          curl -fsSL https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 -o /usr/local/bin/cloudflared
-          chmod +x /usr/local/bin/cloudflared
+          if ! command -v cloudflared >/dev/null 2>&1; then
+            mkdir -p "$RUNNER_TEMP/bin"
+            if [ "$(uname -s)" = "Darwin" ]; then
+              curl -fsSL https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-darwin-arm64.tgz |
+                tar -xz -C "$RUNNER_TEMP/bin"
+            else
+              curl -fsSL https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 -o "$RUNNER_TEMP/bin/cloudflared"
+            fi
+            chmod +x "$RUNNER_TEMP/bin/cloudflared"
+            echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+            export PATH="$RUNNER_TEMP/bin:$PATH"
+          fi
           cloudflared --version
 
       - name: Build ngrok-java JARs (required for Gradle classpath)
@@ -320,7 +331,7 @@ jobs:
 
             ### v1.13.5
 
-            - **File transfer speedup** — the v1.13.4 chunk tools carried each chunk inside the elevated shell command line (`printf '<base64>' | base64 -d | dd bs=1`), which capped a chunk at ~96 KB and cost a full shell round trip per small chunk (a 4 MiB file took ~2.3 minutes per direction). Chunks now move entirely inside the server: decoded in-process and written directly when the app can reach the path, otherwise staged in the shell scratch directory and placed by one short root `dd` (paths and numbers only — the data never appears on a command line). The per-call cap rises to 1,048,576 raw bytes (~1.4M base64 characters), so a 4 MiB file moves in 4 calls per direction. Tool names, arguments and result JSON are unchanged.
+            - **File transfer speedup** — the v1.13.4 chunk tools carried each chunk inside the elevated shell command line (`printf '<base64>' | base64 --decode | dd bs=1`), which capped a chunk at ~96 KB and cost a full shell round trip per small chunk (a 4 MiB file took ~2.3 minutes per direction). Chunks now move entirely inside the server: decoded in-process and written directly when the app can reach the path, otherwise staged in the shell scratch directory and placed by one short root `dd` (paths and numbers only — the data never appears on a command line). The per-call cap rises to 1,048,576 raw bytes (~1.4M base64 characters), so a 4 MiB file moves in 4 calls per direction. Tool names, arguments and result JSON are unchanged.
 
             ### v1.13.4
 
@@ -333,3 +344,7 @@ jobs:
             - **Soft keyboard suppressed in the app** — `MainActivity` uses `stateAlwaysHidden|adjustNothing`, and every text field in the app's own screens hides the keyboard when it gains focus, so a keyboard can never push the layout around.
             - **Elevation toggle changes are logged immediately** — `shell_elevation_enabled` and `shell_auto_allow_elevation` changes bypass the settings change logger's 2-second coalescing, so a change can no longer be lost when the process dies right after it (e.g. during a reinstall).
             - **Root tools (71 tools total)** — `android_install_apk` (`pm install -r`), `android_uninstall_app` (`pm uninstall`), `android_reboot_device` (`reboot`, logged before it runs), `android_read_logcat` and `android_read_root_file` (any absolute path). Each runs one fixed command through the existing elevation authorization — blocklist, elevation-enabled check, auto-allow / allowlist / user approval, mandatory justification — with no bypass.
+
+      - name: Clean up signing keystore
+        if: always()
+        run: rm -f "$GITHUB_WORKSPACE/release.jks" "$GITHUB_WORKSPACE/keystore.properties"

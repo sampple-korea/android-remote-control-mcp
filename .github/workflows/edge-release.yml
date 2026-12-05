@@ -50,6 +50,7 @@ env:
 jobs:
   gate:
     name: Gate on CI
+    if: github.repository == 'sampple-korea/android-remote-control-mcp' && github.actor == 'sampple-korea'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     outputs:
@@ -113,8 +114,8 @@ jobs:
   edge-release:
     name: Update Edge Release
     needs: gate
-    if: needs.gate.outputs.publish == 'true'
-    runs-on: ubuntu-latest
+    if: needs.gate.outputs.publish == 'true' && github.repository == 'sampple-korea/android-remote-control-mcp' && github.actor == 'sampple-korea'
+    runs-on: [self-hosted, macOS, ARM64]
     timeout-minutes: 150
     steps:
       # ── 1. Checkout with full history (versionName/versionCode are git-derived) ──
@@ -267,7 +268,7 @@ jobs:
             echo "::error::RELEASE_KEYSTORE_BASE64 secret is not set; release APKs would be unsigned"
             exit 1
           fi
-          printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 -d > "$GITHUB_WORKSPACE/release.jks"
+          printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 --decode > "$GITHUB_WORKSPACE/release.jks"
           {
             echo "storeFile=$GITHUB_WORKSPACE/release.jks"
             echo "storePassword=$RELEASE_KEYSTORE_PASSWORD"
@@ -389,3 +390,7 @@ jobs:
           echo "Version: \`$VERSION\` (commit \`$SHORT_SHA\`)" >> "$GITHUB_STEP_SUMMARY"
           echo "" >> "$GITHUB_STEP_SUMMARY"
           echo "[View release](https://github.com/${REPO}/releases/tag/edge)" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Clean up signing keystore
+        if: always()
+        run: rm -f "$GITHUB_WORKSPACE/release.jks" "$GITHUB_WORKSPACE/keystore.properties"
