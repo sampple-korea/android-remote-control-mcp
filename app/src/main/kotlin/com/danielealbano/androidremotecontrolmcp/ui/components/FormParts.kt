@@ -289,10 +289,13 @@ fun EventSourceRow(
     onCheckedChange: (Boolean) -> Unit,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    summary: String? = null,
+    switchEnabled: Boolean = true,
 ) {
     BasicComponent(
         modifier = modifier,
         title = title,
+        summary = summary,
         startAction = {
             // Decorative: the title says it
             Icon(
@@ -305,6 +308,7 @@ fun EventSourceRow(
         endActions = {
             Switch(
                 checked = checked,
+                enabled = switchEnabled,
                 onCheckedChange = onCheckedChange,
                 modifier = Modifier.semantics { contentDescription = title },
             )

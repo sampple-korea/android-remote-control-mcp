@@ -173,6 +173,12 @@ fun PrivacySettingsScreen(
                 style = MiuixTheme.textStyles.footnote1,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = stringResource(R.string.privacy_calls_disclosed),
+                style = MiuixTheme.textStyles.footnote1,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            )
         }
 
         // 7. Measured detection rates

@@ -65,6 +65,7 @@ class McpToolRegistrationTest {
                 mockk<Context>(relaxed = true),
             ),
             ContactsToolDeps(deps.contactsManager, deps.idempotencyStore, deps.privacyModeManager),
+            McpIntegrationTestHelper.callsToolDeps(deps),
         )
 
     /** The tool names [McpToolRegistration.registerAll] puts on a fresh SDK server. */

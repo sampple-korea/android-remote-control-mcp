@@ -251,7 +251,7 @@ Claude.ai(웹)와 Claude Desktop은 OAuth 2.1을 사용하는 **커스텀 커넥
 
 1. **OAuth는 기본적으로 사용 설정되어 있습니다** — 별도 조치가 필요 없습니다(이전에 사용 중지했다면 **설정 → 접근**에서 다시 사용 설정하세요). Bearer 토큰도 계속 사용 설정되어 있으며, 둘 다 허용됩니다.
 2. **설정 → 터널**을 열고 **원격 접근 사용**을 켠 다음(기본값인 Cloudflare Quick Tunnel은 계정이 필요 없습니다) 서버를 시작합니다. 서버 탭에서 공개 `https://…` URL을 복사하고 뒤에 `/mcp`를 붙입니다(예: `https://<name>.trycloudflare.com/mcp`).
-3. Claude에서 **[Customize → Connectors → Add custom connector](https://claude.ai/customize/connectors?modal=add-custom-connector)** 메뉴를 열고 `https://…/mcp` URL을 붙여 넣은 다음, **OAuth Client ID와 Client Secret은 비워 둡니다**(앱이 동적 클라이언트 등록을 사용합니다). **Add**를 클릭합니다.
+3. Claude에서 **[Customize → Connectors → Add custom connector](https://claude.ai/customize/connectors?modal=add-custom-connector)** 메뉴를 열고 `https://…/mcp` URL을 붙여 넣은 다음, **OAuth Client ID와 Client Secret은 비워 둡니다**(앱이 OAuth 클라이언트 메타데이터 문서(CIMD)를 지원합니다). **Add**를 클릭합니다.
 4. Claude가 **2자리 코드**를 표시하는 브라우저 승인 페이지를 엽니다. 기기에서 헤드업 알림을 탭하거나 — 알림 권한이 꺼져 있다면 앱의 **서버** 화면을 열어 **대기 중인 연결 승인** 카드를 탭해 — 승인 화면을 열고, 코드가 일치하는지 확인한 뒤 **승인**합니다.
 5. 연결된 클라이언트는 **설정 → 접근 → 연결된 클라이언트**에서 언제든지 관리하거나 권한을 취소할 수 있습니다. 권한을 취소하면 해당 클라이언트의 토큰이 즉시 무효화됩니다.
 
@@ -267,7 +267,7 @@ ChatGPT는 동일한 자체 내장 OAuth 2.1 흐름을 사용하는 **커스텀 
 
 1. **개발자 모드 사용 설정** — 웹의 ChatGPT에서 **Settings → Connectors → Advanced settings**(일부 빌드에서는 **Apps & Connectors**로 표시됨)를 열고 **Developer mode**를 켭니다.
 2. **터널 시작** — 위의 Claude 흐름과 동일합니다. OAuth는 기본적으로 사용 설정된 상태로 두고, 설정 → 터널에서 **원격 접근 사용**을 켠 다음 서버를 시작하고, 서버 탭에서 공개 `https://…/mcp` URL을 복사합니다.
-3. **커넥터 추가** — **Settings → Connectors → Create**를 열고 이름과 설명을 입력한 뒤 `https://…/mcp` URL을 붙여 넣고, 인증 방식으로 **OAuth**를 선택하며, Client ID / Client Secret은 비워 둡니다(앱이 동적 클라이언트 등록으로 클라이언트를 자체 등록합니다).
+3. **커넥터 추가** — **Settings → Connectors → Create**를 열고 이름과 설명을 입력한 뒤 `https://…/mcp` URL을 붙여 넣고, 인증 방식으로 **OAuth**를 선택하며, Client ID / Client Secret은 비워 둡니다(ChatGPT가 OAuth 클라이언트 정보를 자동으로 제공합니다).
 4. **기기에서 승인** — ChatGPT가 OAuth 흐름을 시작합니다. 헤드업 알림을 탭하거나 — 알림 권한이 꺼져 있다면 앱의 **서버** 화면을 열어 **대기 중인 연결 승인** 카드를 탭해 — 2자리 코드가 일치하는지 확인하고 **승인**합니다(Claude 승인 단계와 동일).
 5. 연결된 클라이언트는 앱의 **설정 → 접근 → 연결된 클라이언트**에서 언제든지 관리하거나 권한을 취소할 수 있습니다.
 
@@ -549,6 +549,13 @@ adb shell am start \
 
 ---
 
+## 연락처와 통화
+
+- **연락처:** 설정 → 권한에서 연락처 권한을 부여하면 계정 조회, 연락처 검색·추가·수정·삭제, 그룹 관리 등 10개 MCP 도구를 사용할 수 있습니다.
+- **통화:** 통화 권한을 부여하면 SIM과 통화 상태·기록 조회, 발신·수신·거절·종료 등 최대 8개 도구를 사용할 수 있습니다. 통화 작업에는 `confirm: true`가 필요합니다. 통화를 지원하지 않는 기기에서는 통화 기록 검색만 제공됩니다.
+- **통화 이벤트:** 설정 → 이벤트 채널 → 통화 이벤트에서 수신, 시작, 종료, 부재중 알림을 개별 설정할 수 있습니다. 서버 탭에는 이벤트 채널 카드가 표시되지 않습니다.
+- **커넥터:** 공개 HTTPS MCP URL로 Gemini 커넥터와 Kimi 개인 플러그인을 연결할 수 있습니다. Claude와 ChatGPT 등에서는 OAuth 클라이언트 메타데이터 문서(CIMD)를 사용할 수 있으며, 연결된 클라이언트에서 앱의 전체 연결을 해제할 수 있습니다.
+
 ## 권한 참조
 
 앱은 아래 권한을 선언합니다. **일반(Normal)** 권한은 설치 시 자동으로 부여됩니다. **런타임(Runtime)** 권한과 **특수 접근(Special access)** 권한은 사용자의 명시적인 조치가 필요합니다(앱의 설정 > 권한 탭에서, 또는 프로그래밍 방식으로 — [프로그래밍 방식으로 권한 부여](docs/PERMISSIONS.md) 참고). 모든 런타임 권한은 선택 사항입니다. 권한이 없어도 앱은 동작하지만, 해당 권한에 의존하는 기능은 부여하기 전까지 비활성화됩니다. 권한 상승 셸 명령을 위한 선택적 Shizuku 권한은 설정 → 셸(접근 권한 부여) 또는 Shizuku 앱에서 부여합니다.
@@ -559,20 +566,20 @@ adb shell am start \
 | `ACCESS_NETWORK_STATE` | 일반 | 네트워크 연결 상태 감지 |
 | `FOREGROUND_SERVICE` | 일반 | MCP 서버를 포그라운드 서비스로 실행 |
 | `FOREGROUND_SERVICE_SPECIAL_USE` | 일반 | MCP 서버의 포그라운드 서비스 유형 |
-| `FOREGROUND_SERVICE_LOCATION` | 일반 | 이벤트 채널(이 포크에서는 메뉴에서 제외됨)(지오펜스/WiFi)의 포그라운드 서비스 유형 |
+| `FOREGROUND_SERVICE_LOCATION` | 일반 | 이벤트 채널(지오펜스/WiFi)의 포그라운드 서비스 유형 |
 | `FOREGROUND_SERVICE_DATA_SYNC` | 일반 | 원본 프로젝트의 무료 E2E 터널 등록용 포그라운드 서비스 유형 (이 포크에서는 메뉴에서 제외됨) |
 | `RECEIVE_BOOT_COMPLETED` | 일반 | 기기 부팅 시 서버 자동 시작 |
 | `QUERY_ALL_PACKAGES` | 일반 | 앱 관리 도구를 위한 설치된 앱 목록 조회 |
 | `KILL_BACKGROUND_PROCESSES` | 일반 | 앱 관리 도구로 백그라운드 앱 중지 |
-| `ACCESS_WIFI_STATE` | 일반 | 이벤트 채널(이 포크에서는 메뉴에서 제외됨)을 위한 WiFi 상태 읽기 |
-| `CHANGE_WIFI_STATE` | 일반 | 이벤트 채널(이 포크에서는 메뉴에서 제외됨)을 위한 WiFi 관리 |
+| `ACCESS_WIFI_STATE` | 일반 | 이벤트 채널을 위한 WiFi 상태 읽기 |
+| `CHANGE_WIFI_STATE` | 일반 | 이벤트 채널을 위한 WiFi 관리 |
 | `POST_NOTIFICATIONS` | 런타임 | 포그라운드 서비스 알림 표시(Android 13 이상) |
 | `CAMERA` | 런타임 | 카메라 사진/동영상 MCP 도구 |
 | `RECORD_AUDIO` | 런타임 | 카메라 동영상 도구의 오디오 녹음 |
 | `ACCESS_FINE_LOCATION` | 런타임 | 위치 도구 및 지오펜스 이벤트 |
 | `ACCESS_COARSE_LOCATION` | 런타임 | 대략적인 위치 |
 | `ACCESS_BACKGROUND_LOCATION` | 런타임 | 앱이 백그라운드에 있는 동안의 위치/지오펜스 이벤트 |
-| `NEARBY_WIFI_DEVICES` | 런타임 | 이벤트 채널(이 포크에서는 메뉴에서 제외됨)을 위한 WiFi 스캔(Android 13 이상) |
+| `NEARBY_WIFI_DEVICES` | 런타임 | 이벤트 채널을 위한 WiFi 스캔(Android 13 이상) |
 | `READ_MEDIA_IMAGES` | 런타임 | 기본 제공 이미지 저장 위치의 "모든 파일" 모드(Android 13 이상) |
 | `READ_MEDIA_VIDEO` | 런타임 | 기본 제공 동영상 저장 위치의 "모든 파일" 모드(Android 13 이상) |
 | `READ_MEDIA_AUDIO` | 런타임 | 기본 제공 오디오 저장 위치의 "모든 파일" 모드(Android 13 이상) |

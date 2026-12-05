@@ -57,6 +57,7 @@ fun PermissionsSettingsScreen(
     onRequestMicrophonePermission: () -> Unit,
     onRequestLocationPermission: () -> Unit,
     onRequestContactsPermission: () -> Unit,
+    onRequestCallsPermission: () -> Unit,
     modifier: Modifier = Modifier,
     viewModel: MainViewModel = hiltViewModel(),
 ) {
@@ -71,6 +72,8 @@ fun PermissionsSettingsScreen(
     val isLocationPermissionGranted by viewModel.isLocationPermissionGranted.collectAsStateWithLifecycle()
 
     val isContactsPermissionGranted by viewModel.isContactsPermissionGranted.collectAsStateWithLifecycle()
+
+    val isCallsPermissionGranted by viewModel.isCallsPermissionGranted.collectAsStateWithLifecycle()
 
     // Refresh permissions on ON_RESUME
     DisposableEffect(lifecycleOwner) {
@@ -186,6 +189,20 @@ fun PermissionsSettingsScreen(
                     },
                 onAction = onRequestContactsPermission,
                 actionEnabled = !isContactsPermissionGranted,
+            )
+
+            PermissionRow(
+                label = stringResource(R.string.permission_calls),
+                rationale = stringResource(R.string.permission_calls_rationale),
+                isEnabled = isCallsPermissionGranted,
+                buttonText =
+                    if (isCallsPermissionGranted) {
+                        stringResource(R.string.permission_granted)
+                    } else {
+                        stringResource(R.string.permission_grant)
+                    },
+                onAction = onRequestCallsPermission,
+                actionEnabled = !isCallsPermissionGranted,
             )
         }
 

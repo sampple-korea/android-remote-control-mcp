@@ -1,11 +1,13 @@
 package com.danielealbano.androidremotecontrolmcp.ui.viewmodels
 
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.util.Log
 import app.cash.turbine.test
 import com.danielealbano.androidremotecontrolmcp.data.model.BindingAddress
 import com.danielealbano.androidremotecontrolmcp.data.model.CertificateSource
+import com.danielealbano.androidremotecontrolmcp.data.model.ChannelConnectionStatus
 import com.danielealbano.androidremotecontrolmcp.data.model.CloudflareTunnelMode
 import com.danielealbano.androidremotecontrolmcp.data.model.ServerConfig
 import com.danielealbano.androidremotecontrolmcp.data.model.ServerStatus
@@ -19,10 +21,12 @@ import com.danielealbano.androidremotecontrolmcp.mcp.ListenerSettingsCheck
 import com.danielealbano.androidremotecontrolmcp.mcp.McpListenerRules
 import com.danielealbano.androidremotecontrolmcp.mcp.oauth.OAuthApprovalCoordinator
 import com.danielealbano.androidremotecontrolmcp.mcp.oauth.PendingApproval
+import com.danielealbano.androidremotecontrolmcp.services.channel.EventChannelService
 import com.danielealbano.androidremotecontrolmcp.services.mcp.McpServerService
 import com.danielealbano.androidremotecontrolmcp.services.power.BatteryOptimizationManager
 import com.danielealbano.androidremotecontrolmcp.services.storage.StorageLocationProvider
 import com.danielealbano.androidremotecontrolmcp.services.tunnel.TunnelManager
+import com.danielealbano.androidremotecontrolmcp.utils.CallsPermissions
 import com.danielealbano.androidremotecontrolmcp.utils.PermissionUtils
 import io.mockk.Runs
 import io.mockk.clearMocks
@@ -31,8 +35,10 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
+import io.mockk.mockkConstructor
 import io.mockk.mockkObject
 import io.mockk.mockkStatic
+import io.mockk.unmockkConstructor
 import io.mockk.unmockkObject
 import io.mockk.unmockkStatic
 import io.mockk.verify
@@ -1225,6 +1231,9 @@ class MainViewModelTest {
 
             val context = mockk<Context>()
             mockkObject(PermissionUtils)
+            mockkObject(CallsPermissions)
+            every { CallsPermissions.isCallsPermissionGranted(context) } returns false
+            every { CallsPermissions.isCallingSupported(context) } returns false
             try {
                 every { PermissionUtils.isAccessibilityServiceEnabled(context, any()) } returns false
                 every { PermissionUtils.isNotificationPermissionGranted(context) } returns false
@@ -1248,6 +1257,7 @@ class MainViewModelTest {
             } finally {
                 unmockkStatic(androidx.core.content.ContextCompat::class)
                 unmockkObject(PermissionUtils)
+                unmockkObject(CallsPermissions)
             }
         }
 
@@ -1258,6 +1268,9 @@ class MainViewModelTest {
 
             val context = mockk<Context>()
             mockkObject(PermissionUtils)
+            mockkObject(CallsPermissions)
+            every { CallsPermissions.isCallsPermissionGranted(context) } returns false
+            every { CallsPermissions.isCallingSupported(context) } returns false
             try {
                 every { PermissionUtils.isAccessibilityServiceEnabled(context, any()) } returns false
                 every { PermissionUtils.isNotificationPermissionGranted(context) } returns false
@@ -1280,6 +1293,85 @@ class MainViewModelTest {
             } finally {
                 unmockkStatic(androidx.core.content.ContextCompat::class)
                 unmockkObject(PermissionUtils)
+                unmockkObject(CallsPermissions)
+            }
+        }
+
+    @Test
+    fun `calls flows`() =
+        runTest {
+            advanceUntilIdle()
+
+            val context = mockk<Context>()
+            mockkObject(PermissionUtils)
+            mockkObject(CallsPermissions)
+            try {
+                every { PermissionUtils.isAccessibilityServiceEnabled(context, any()) } returns false
+                every { PermissionUtils.isNotificationPermissionGranted(context) } returns false
+                every { PermissionUtils.isCameraPermissionGranted(context) } returns false
+                every { PermissionUtils.isMicrophonePermissionGranted(context) } returns false
+                every { PermissionUtils.isLocationPermissionGranted(context) } returns false
+                every { PermissionUtils.isContactsPermissionGranted(context) } returns false
+                every { PermissionUtils.isNotificationListenerEnabled(context, any()) } returns false
+                every { CallsPermissions.isCallsPermissionGranted(context) } returns true
+                every { CallsPermissions.isCallingSupported(context) } returns true
+                coEvery { storageLocationProvider.getAllLocations() } returns emptyList()
+
+                viewModel.refreshPermissionStatus(context)
+                advanceUntilIdle()
+                assertEquals(true, viewModel.isCallsPermissionGranted.value)
+                assertEquals(true, viewModel.isCallingSupported.value)
+
+                every { CallsPermissions.isCallsPermissionGranted(context) } returns false
+                every { CallsPermissions.isCallingSupported(context) } returns false
+                viewModel.refreshPermissionStatus(context)
+                advanceUntilIdle()
+                assertEquals(false, viewModel.isCallsPermissionGranted.value)
+                assertEquals(false, viewModel.isCallingSupported.value)
+            } finally {
+                unmockkObject(PermissionUtils)
+                unmockkObject(CallsPermissions)
+            }
+        }
+
+    @Test
+    fun `calls refresh`() =
+        runTest {
+            advanceUntilIdle()
+
+            val context = mockk<Context>()
+            val channelStatus = MutableStateFlow<ChannelConnectionStatus>(ChannelConnectionStatus.Idle)
+            mockkObject(PermissionUtils)
+            mockkObject(CallsPermissions)
+            mockkObject(EventChannelService.Companion)
+            mockkConstructor(Intent::class)
+            try {
+                every { PermissionUtils.isAccessibilityServiceEnabled(context, any()) } returns false
+                every { PermissionUtils.isNotificationPermissionGranted(context) } returns false
+                every { PermissionUtils.isCameraPermissionGranted(context) } returns false
+                every { PermissionUtils.isMicrophonePermissionGranted(context) } returns false
+                every { PermissionUtils.isLocationPermissionGranted(context) } returns false
+                every { PermissionUtils.isContactsPermissionGranted(context) } returns false
+                every { PermissionUtils.isNotificationListenerEnabled(context, any()) } returns false
+                every { CallsPermissions.isCallsPermissionGranted(context) } returns true
+                every { CallsPermissions.isCallingSupported(context) } returns true
+                every { EventChannelService.serviceStatus } returns channelStatus
+                every { context.startService(any()) } returns null
+                every { anyConstructed<Intent>().setAction(any()) } answers { self as Intent }
+                coEvery { storageLocationProvider.getAllLocations() } returns emptyList()
+
+                viewModel.refreshPermissionStatus(context)
+                verify(exactly = 0) { context.startService(any()) }
+
+                channelStatus.value = ChannelConnectionStatus.Active
+                viewModel.refreshPermissionStatus(context)
+                verify(exactly = 1) { context.startService(any()) }
+                verify { anyConstructed<Intent>().setAction(EventChannelService.ACTION_REFRESH_SOURCES) }
+            } finally {
+                unmockkConstructor(Intent::class)
+                unmockkObject(EventChannelService.Companion)
+                unmockkObject(PermissionUtils)
+                unmockkObject(CallsPermissions)
             }
         }
 
@@ -1292,6 +1384,9 @@ class MainViewModelTest {
 
             val context = mockk<Context>()
             mockkObject(PermissionUtils)
+            mockkObject(CallsPermissions)
+            every { CallsPermissions.isCallsPermissionGranted(context) } returns false
+            every { CallsPermissions.isCallingSupported(context) } returns false
             try {
                 every { PermissionUtils.isAccessibilityServiceEnabled(context, any()) } returns false
                 every { PermissionUtils.isNotificationPermissionGranted(context) } returns false
@@ -1309,6 +1404,7 @@ class MainViewModelTest {
                 assertEquals(false, viewModel.isBatteryOptimizationIgnored.value)
             } finally {
                 unmockkObject(PermissionUtils)
+                unmockkObject(CallsPermissions)
             }
         }
 
@@ -1319,6 +1415,9 @@ class MainViewModelTest {
 
             val context = mockk<Context>()
             mockkObject(PermissionUtils)
+            mockkObject(CallsPermissions)
+            every { CallsPermissions.isCallsPermissionGranted(context) } returns false
+            every { CallsPermissions.isCallingSupported(context) } returns false
             try {
                 every { PermissionUtils.isAccessibilityServiceEnabled(context, any()) } returns false
                 every { PermissionUtils.isNotificationPermissionGranted(context) } returns false
@@ -1340,6 +1439,7 @@ class MainViewModelTest {
                 assertEquals(true, viewModel.isBatteryOptimizationIgnored.value)
             } finally {
                 unmockkObject(PermissionUtils)
+                unmockkObject(CallsPermissions)
             }
         }
 

@@ -3,11 +3,13 @@
 package com.danielealbano.androidremotecontrolmcp.ui.screens.settings
 
 import android.content.ClipData
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Refresh
@@ -15,6 +17,7 @@ import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
@@ -30,6 +33,9 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
 import com.danielealbano.androidremotecontrolmcp.R
@@ -52,6 +58,7 @@ fun ChannelSettingsScreen(
     navController: NavHostController,
     onNavigateToNotificationFilter: () -> Unit,
     onNavigateToWifiMonitor: () -> Unit,
+    onNavigateToCallsMonitor: () -> Unit,
     onNavigateBack: () -> Unit,
 ) {
     val config by viewModel.eventChannelConfig.collectAsStateWithLifecycle()
@@ -61,6 +68,28 @@ fun ChannelSettingsScreen(
     var tokenVisible by rememberSaveable { mutableStateOf(false) }
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
+
+    val isCallsPermissionGranted by viewModel.isCallsPermissionGranted.collectAsStateWithLifecycle()
+    val isCallingSupported by viewModel.isCallingSupported.collectAsStateWithLifecycle()
+    val endpointUrlInput by viewModel.endpointUrlInput.collectAsStateWithLifecycle()
+    val endpointUrlError by viewModel.endpointUrlError.collectAsStateWithLifecycle()
+    val authTokenInput by viewModel.authTokenInput.collectAsStateWithLifecycle()
+    var tokenVisible by rememberSaveable { mutableStateOf(false) }
+    val clipboard = LocalClipboard.current
+    val scope = rememberCoroutineScope()
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    // The Calls permission may be granted in Settings → Permissions while this screen is in the back stack
+    DisposableEffect(lifecycleOwner) {
+        val observer =
+            LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_RESUME) {
+                    viewModel.refreshCallsPermission()
+                }
+            }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     MiuixLazyPage(
         title = stringResource(R.string.event_channel_name),
@@ -162,8 +191,35 @@ fun ChannelSettingsScreen(
                     onCheckedChange = { viewModel.updateWifiChannelEnabled(it) },
                     onClick = onNavigateToWifiMonitor,
                 )
+                val callsRow = callsRowState(isCallingSupported, isCallsPermissionGranted)
+                EventSourceRow(
+                    title = stringResource(R.string.channel_call_events),
+                    icon = Icons.Default.Call,
+                    checked = config.calls.enabled,
+                    onCheckedChange = viewModel::updateCallsChannelEnabled,
+                    onClick = onNavigateToCallsMonitor,
+                    summary = callsRow.supportingText?.let { stringResource(it) },
+                    switchEnabled = callsRow.switchEnabled,
+                )
             }
         }
         geofenceEventSourceItem(navController)
     }
 }
+
+/** The Calls row's switch: whether it can be used, and the text saying why not (null when it can). */
+internal data class CallsRowState(
+    val switchEnabled: Boolean,
+    @StringRes val supportingText: Int?,
+)
+
+/** A device without calling wins over a missing Calls permission. */
+internal fun callsRowState(
+    callingSupported: Boolean,
+    permitted: Boolean,
+): CallsRowState =
+    when {
+        !callingSupported -> CallsRowState(false, R.string.channel_calls_not_supported)
+        !permitted -> CallsRowState(false, R.string.channel_calls_needs_permission)
+        else -> CallsRowState(true, null)
+    }

@@ -506,7 +506,7 @@
     <string name="about_update_found">버전 %1$s을(를) 사용할 수 있습니다 — 탭하여 릴리스 보기</string>
     <!-- What a screen reader speaks for about_update_found, which adds its own "double tap to open in browser" -->
     <string name="about_update_found_spoken">버전 %1$s을(를) 사용할 수 있습니다</string>
-    <string name="event_channel_subtitle">알림 및 WiFi 이벤트 전달</string>
+    <string name="event_channel_subtitle">알림, Wi-Fi 및 통화 이벤트 전달</string>
     <string name="settings_privacy_title">프라이버시 모드</string>
     <string name="settings_privacy_subtitle">AI 제공업체로부터 개인정보 숨기기</string>
     <string name="privacy_enable_label">프라이버시 모드 사용</string>
@@ -621,4 +621,28 @@
     <string name="permission_contacts">연락처</string>
     <string name="permission_contacts_rationale">연락처와 연락처 그룹을 읽고 변경합니다.</string>
     <string name="privacy_contacts_disclosed">연락처 도구는 생일 등 기념일 날짜와 연락처 사진을 가리지 않고 반환합니다.</string>
+    <string name="mcp_tools_category_calls">통화</string>
+    <string name="mcp_tool_list_phone_accounts">전화 계정 목록</string>
+    <string name="mcp_tool_get_sim_phone_numbers">SIM 전화번호 조회</string>
+    <string name="mcp_tool_get_call_state">통화 상태 조회</string>
+    <string name="mcp_tool_place_call">전화 걸기</string>
+    <string name="mcp_tool_answer_call">전화 받기</string>
+    <string name="mcp_tool_reject_call">전화 거절</string>
+    <string name="mcp_tool_end_call">통화 종료</string>
+    <string name="mcp_tool_search_call_log">통화 기록 검색</string>
+    <string name="permission_calls">통화</string>
+    <string name="permission_calls_rationale">전화 걸기, 받기, 종료 및 통화 기록과 SIM 전화번호 조회에 필요합니다.</string>
+    <string name="channel_call_events">통화 이벤트</string>
+    <string name="channel_calls_needs_permission">통화 권한이 필요합니다</string>
+    <string name="channel_calls_not_supported">이 기기는 통화를 지원하지 않습니다</string>
+    <string name="calls_monitor_title">통화 모니터</string>
+    <string name="calls_monitor_notify_ringing">수신 시 알림</string>
+    <string name="calls_monitor_notify_ringing_description">통화 중 걸려 온 전화를 포함해 전화가 울릴 때 알립니다.</string>
+    <string name="calls_monitor_notify_started">시작 시 알림</string>
+    <string name="calls_monitor_notify_started_description">전화를 받거나 발신을 시작할 때 알립니다.</string>
+    <string name="calls_monitor_notify_ended">종료 시 알림</string>
+    <string name="calls_monitor_notify_ended_description">통화가 끝나면 기록 유형과 통화 시간을 함께 보냅니다.</string>
+    <string name="calls_monitor_notify_missed">부재중 전화 알림</string>
+    <string name="calls_monitor_notify_missed_description">받지 못한 전화가 있을 때 알립니다. 거절한 전화는 종료 이벤트로 보냅니다.</string>
+    <string name="privacy_calls_disclosed">통화 도구는 SIM 이름, 통신사, 기기 자체 전화번호를 가리지 않고 반환합니다.</string>
 </resources>
